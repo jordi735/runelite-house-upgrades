@@ -10,7 +10,11 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.text.NumberFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.IntFunction;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -65,18 +69,62 @@ final class MaterialListPanel extends JPanel
         }
         else
         {
-            removeAll();
-            rows.clear();
-            for (ShoppingList.Material material : next)
-            {
-                MaterialRow row = new MaterialRow(material);
-                rows.add(row);
-                add(row);
-            }
-            revalidate();
-            repaint();
+            reconcileRows(next);
         }
         materials = List.copyOf(next);
+    }
+
+    private void reconcileRows(List<ShoppingList.Material> next)
+    {
+        Map<Integer, Integer> previousIndices = new HashMap<>();
+        for (int i = 0; i < materials.size(); i++)
+        {
+            previousIndices.put(materials.get(i).itemId, i);
+        }
+
+        List<MaterialRow> updated = new ArrayList<>(next.size());
+        for (ShoppingList.Material material : next)
+        {
+            Integer previousIndex = previousIndices.remove(material.itemId);
+            if (previousIndex != null && sameRequirement(materials.get(previousIndex), material))
+            {
+                MaterialRow row = rows.get(previousIndex);
+                if (materials.get(previousIndex).inventoryQuantity != material.inventoryQuantity)
+                {
+                    row.updateStock(material);
+                }
+                updated.add(row);
+            }
+            else
+            {
+                updated.add(new MaterialRow(material));
+            }
+        }
+
+        Set<MaterialRow> retained = new HashSet<>(updated);
+        for (MaterialRow row : rows)
+        {
+            if (!retained.contains(row))
+            {
+                remove(row);
+            }
+        }
+        for (int i = 0; i < updated.size(); i++)
+        {
+            MaterialRow row = updated.get(i);
+            if (row.getParent() != this)
+            {
+                add(row, i);
+            }
+            else if (getComponent(i) != row)
+            {
+                setComponentZOrder(row, i);
+            }
+        }
+        rows.clear();
+        rows.addAll(updated);
+        revalidate();
+        repaint();
     }
 
     private boolean sameRequirements(List<ShoppingList.Material> next)
@@ -87,14 +135,17 @@ final class MaterialListPanel extends JPanel
         }
         for (int i = 0; i < next.size(); i++)
         {
-            ShoppingList.Material before = materials.get(i);
-            ShoppingList.Material after = next.get(i);
-            if (before.itemId != after.itemId || before.quantity != after.quantity || !before.name.equals(after.name))
+            if (!sameRequirement(materials.get(i), next.get(i)))
             {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean sameRequirement(ShoppingList.Material before, ShoppingList.Material after)
+    {
+        return before.itemId == after.itemId && before.quantity == after.quantity && before.name.equals(after.name);
     }
 
     @Override

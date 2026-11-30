@@ -36,6 +36,7 @@ final class HouseUpgradesOverlay extends Overlay
     private final HouseUpgradesPlugin plugin;
     private final ModelOutlineRenderer renderer;
     private final TooltipManager tooltips;
+    private final FurnitureHoverBounds hoverBounds;
     private List<UpgradeOption> tooltipOptions;
     private String tooltipText;
 
@@ -47,6 +48,7 @@ final class HouseUpgradesOverlay extends Overlay
         this.plugin = plugin;
         this.renderer = renderer;
         this.tooltips = tooltips;
+        hoverBounds = new FurnitureHoverBounds(client);
         setPosition(OverlayPosition.DYNAMIC);
         setLayer(OverlayLayer.ABOVE_SCENE);
     }
@@ -77,13 +79,24 @@ final class HouseUpgradesOverlay extends Overlay
                 renderer.drawOutline(object, 2, color, 1);
                 if (showTooltip && prefers(highlight, modelHover))
                 {
+                    boolean canFallback = modelHover == null && prefers(highlight, tileHover);
+                    boolean tileHit = false;
+                    if (hoverBounds.misses(object, worldView, mouse))
+                    {
+                        // The tile only counts when RuneLite returns no model clickbox.
+                        if (!canFallback || !contains(object.getCanvasTilePoly(), mouse))
+                        {
+                            continue;
+                        }
+                        tileHit = true;
+                    }
                     Shape clickbox = object.getClickbox();
                     if (contains(clickbox, mouse))
                     {
                         modelHover = highlight;
                     }
-                    else if (clickbox == null && modelHover == null && prefers(highlight, tileHover)
-                        && contains(object.getCanvasTilePoly(), mouse))
+                    else if (clickbox == null && canFallback
+                        && (tileHit || contains(object.getCanvasTilePoly(), mouse)))
                     {
                         tileHover = highlight;
                     }

@@ -3,6 +3,7 @@ package com.houseupgrades;
 import com.google.inject.Provides;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -605,8 +606,9 @@ public class HouseUpgradesPlugin extends Plugin
         {
             String slotId = scanScope == null || placement.exclusionId == null
                 ? null : scanScope + placement.exclusionId;
-            Set<String> legacySlotIds = scanScope == null ? Set.of() : placement.legacyExclusionIds.stream()
-                .map(id -> scanScope + id).collect(Collectors.toUnmodifiableSet());
+            Set<String> legacySlotIds = scanScope == null || placement.legacyExclusionIds.isEmpty()
+                ? Set.of() : placement.legacyExclusionIds.stream()
+                    .map(id -> scanScope + id).collect(Collectors.toUnmodifiableSet());
             ShoppingList.Room room = new ShoppingList.Room(placement.roomId, placement.roomName,
                 placement.roomFloor, placement.roomX, placement.roomY);
             scan.add(new ScannedPlacement(placement.id, placement.location, placement.furniture, slotId,
@@ -660,8 +662,8 @@ public class HouseUpgradesPlugin extends Plugin
                     : showUpgrades ? eligible.upgrades : eligible.replacements;
             }
             List<TileObject> objects = sceneObjects.get(placement.id);
-            boolean excluded = excludedSlots.contains(placement.slotId)
-                || placement.legacySlotIds.stream().anyMatch(excludedSlots::contains);
+            boolean excluded = !excludedSlots.isEmpty() && (excludedSlots.contains(placement.slotId)
+                || !Collections.disjoint(excludedSlots, placement.legacySlotIds));
             if (objects != null && !options.isEmpty() && !excluded)
             {
                 String label = SlotExclusions.label(options.get(0).currentName, placement.location);
@@ -974,7 +976,16 @@ public class HouseUpgradesPlugin extends Plugin
         {
             this.objects = List.copyOf(objects);
             this.options = List.copyOf(options);
-            this.hasUpgrade = options.stream().anyMatch(option -> !option.replacement);
+            boolean hasDirectUpgrade = false;
+            for (UpgradeOption option : options)
+            {
+                if (!option.replacement)
+                {
+                    hasDirectUpgrade = true;
+                    break;
+                }
+            }
+            this.hasUpgrade = hasDirectUpgrade;
             this.slotId = slotId;
             this.label = label;
             this.empty = empty;

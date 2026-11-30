@@ -2,6 +2,7 @@ package com.houseupgrades;
 
 import java.awt.Polygon;
 import java.awt.Rectangle;
+import java.awt.Shape;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -11,7 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import net.runelite.api.AABB;
 import net.runelite.api.Client;
+import net.runelite.api.GroundObject;
+import net.runelite.api.Model;
 import net.runelite.api.Point;
 import net.runelite.api.Skill;
 import net.runelite.api.TileObject;
@@ -152,6 +156,65 @@ public class HouseUpgradesOverlayTest
         fixture.render(highlights);
         assertEquals(1, projections.get());
         assertTrue(fixture.tooltip().startsWith("Chair"));
+    }
+
+    @Test
+    public void aModelMissStillDefersToRuneLiteWhenItsFallbackTileIsUnderTheMouse() throws Exception
+    {
+        Client client = proxy(Client.class, (self, method, args) ->
+        {
+            switch (method.getName())
+            {
+                case "getMouseCanvasPosition": return new Point(50, 50);
+                case "isMenuOpen": case "isGpu": return false;
+                case "getViewportWidth": case "getScale": return 512;
+                case "getViewportHeight": return 334;
+                case "getViewportXOffset": case "getViewportYOffset":
+                case "getCameraPitch": case "getCameraYaw":
+                case "getCameraX": case "getCameraY": case "getCameraZ": return 0;
+                default: return null;
+            }
+        });
+        WorldView view = proxy(WorldView.class, Map.of("getPlane", 0, "isTopLevel", true));
+        AABB bounds = proxy(AABB.class, Map.of("getCenterX", 0, "getCenterY", 0, "getCenterZ", 0,
+            "getExtremeX", 32, "getExtremeY", 32, "getExtremeZ", 32));
+        Model model = proxy(Model.class, Map.of("getAABB", bounds, "useBoundingBox", true,
+            "getAnimationHeightOffset", 0, "getVerticesCount", 0,
+            "getVerticesX", new float[0], "getVerticesY", new float[0], "getVerticesZ", new float[0]));
+        AtomicReference<Polygon> tile = new AtomicReference<>();
+        AtomicReference<Shape> clickbox = new AtomicReference<>(new Rectangle(240, 150, 30, 30));
+        AtomicInteger clickboxCalls = new AtomicInteger();
+        GroundObject floor = proxy(GroundObject.class, (self, method, args) ->
+        {
+            switch (method.getName())
+            {
+                case "getPlane": case "getX": case "getZ": return 0;
+                case "getY": return 1024;
+                case "getWorldView": return view;
+                case "getRenderable": return model;
+                case "getCanvasTilePoly": return tile.get();
+                case "getClickbox":
+                    clickboxCalls.incrementAndGet();
+                    return clickbox.get();
+                default: return null;
+            }
+        });
+
+        Fixture fixture = new Fixture(client);
+        List<HouseUpgradesPlugin.Highlight> highlights = List.of(highlight(floor, "Floor decoration"));
+        fixture.render(highlights);
+        assertEquals(0, clickboxCalls.get());
+        assertTrue(fixture.tooltips.getTooltips().isEmpty());
+
+        tile.set(new Polygon(new int[]{40, 60, 60, 40}, new int[]{40, 40, 60, 60}, 4));
+        fixture.render(highlights);
+        assertEquals(1, clickboxCalls.get());
+        assertTrue(fixture.tooltips.getTooltips().isEmpty());
+
+        clickbox.set(null);
+        fixture.render(highlights);
+        assertEquals(2, clickboxCalls.get());
+        assertTrue(fixture.tooltip().startsWith("Floor decoration"));
     }
 
     private static final class Fixture

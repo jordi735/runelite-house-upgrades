@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import javax.inject.Inject;
 import net.runelite.api.Client;
+import net.runelite.api.Constants;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.ObjectComposition;
@@ -31,7 +32,9 @@ import org.slf4j.LoggerFactory;
 final class HouseScene
 {
     private static final Logger LOG = LoggerFactory.getLogger(HouseScene.class);
-    private static final int TEMPLATE_BASE_Y = 110 * 8;
+    private static final int CHUNKS_PER_REGION = Constants.REGION_SIZE / Constants.CHUNK_SIZE;
+    private static final int TEMPLATE_ATLAS_HEIGHT = 2 * CHUNKS_PER_REGION;
+    private static final int TEMPLATE_BASE_Y = 110 * CHUNKS_PER_REGION;
     private static final int THRONE_FLOOR = PohHotspot.Row.THRONEROOM_CAGE_HOTSPOT;
     private static final Set<Integer> SHARED_THRONE_FLOOR_OBJECTS = Set.of(
         ObjectID.POH_FLOORDECOR_BRIMHAVEN, ObjectID.POH_FLOORDECOR_YANILLE,
@@ -57,7 +60,7 @@ final class HouseScene
     private final Set<Integer> transformVarbits = new HashSet<>();
     private final Set<Integer> transformVarps = new HashSet<>();
     private final Map<HouseViewerSnapshot.RoomPosition, Integer> viewerThroneFloors = new HashMap<>();
-    private Map<List<Integer>, Room> roomsByOffset;
+    private Room[][] roomsByOffset;
     private Scene scene;
     private WorldView worldView;
     private HouseGrid houseGrid;
@@ -227,8 +230,9 @@ final class HouseScene
         return (packedChunk >> 3) & 0x7ff;
     }
 
-    private Map<List<Integer>, Room> readRooms()
+    private Room[][] readRooms()
     {
+        Room[][] rooms = new Room[CHUNKS_PER_REGION][TEMPLATE_ATLAS_HEIGHT];
         List<Integer> roomRows;
         try
         {
@@ -237,14 +241,13 @@ final class HouseScene
         catch (RuntimeException error)
         {
             LOG.warn("Could not read POH room template offsets", error);
-            return Map.of();
+            return rooms;
         }
         if (roomRows == null)
         {
-            return Map.of();
+            return rooms;
         }
 
-        Map<List<Integer>, Room> rooms = new HashMap<>();
         for (int room : roomRows)
         {
             if (room == DBTableID.PohRoom.Row.POH_DUMMY_NULL)
@@ -257,10 +260,18 @@ final class HouseScene
                 Object[] y = client.getDBTableField(room, DBTableID.PohRoom.COL_SOURCE_OFFSET, 1);
                 if (x.length > 0 && y.length > 0 && x[0] instanceof Integer && y[0] instanceof Integer)
                 {
+                    int offsetX = (int) x[0];
+                    int offsetY = (int) y[0];
+                    if (offsetX < 0 || offsetX >= Constants.REGION_SIZE
+                        || offsetY < 0 || offsetY >= TEMPLATE_ATLAS_HEIGHT * Constants.CHUNK_SIZE
+                        || offsetX % Constants.CHUNK_SIZE != 0 || offsetY % Constants.CHUNK_SIZE != 0)
+                    {
+                        continue;
+                    }
                     Object[] names = client.getDBTableField(room, PohRoom.COL_NAME, 0);
                     String name = names.length > 0 && names[0] instanceof String ? ((String) names[0]).strip() : "";
-                    rooms.put(List.of((Integer) x[0], (Integer) y[0]),
-                        new Room(room, name, readSingleHotspots(room)));
+                    rooms[offsetX / Constants.CHUNK_SIZE][offsetY / Constants.CHUNK_SIZE] =
+                        new Room(room, name, readSingleHotspots(room));
                 }
             }
             catch (RuntimeException error)
@@ -312,13 +323,12 @@ final class HouseScene
         // Style changes the source region column or source plane.
         int chunkX = templateChunkX(chunk);
         int chunkY = templateChunkY(chunk);
-        if (chunkX < 29 * 8 || chunkX >= 33 * 8 || chunkY < TEMPLATE_BASE_Y || chunkY >= TEMPLATE_BASE_Y + 16)
+        if (chunkX < 29 * CHUNKS_PER_REGION || chunkX >= 33 * CHUNKS_PER_REGION
+            || chunkY < TEMPLATE_BASE_Y || chunkY >= TEMPLATE_BASE_Y + TEMPLATE_ATLAS_HEIGHT)
         {
             return null;
         }
-        int offsetX = (chunkX & 7) * 8;
-        int offsetY = (chunkY - TEMPLATE_BASE_Y) * 8;
-        return roomsByOffset.get(List.of(offsetX, offsetY));
+        return roomsByOffset[chunkX % CHUNKS_PER_REGION][chunkY - TEMPLATE_BASE_Y];
     }
 
     private HouseGrid findHouseGrid(int[][][] chunks)

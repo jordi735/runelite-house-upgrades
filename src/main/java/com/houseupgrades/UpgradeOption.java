@@ -3,7 +3,6 @@ package com.houseupgrades;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import net.runelite.api.Skill;
 
 final class UpgradeOption
 {
@@ -25,12 +24,13 @@ final class UpgradeOption
         this.currentName = currentName;
         targetName = target.name;
         targetRowId = target.rowId;
-        requiredConstruction = steps.stream().mapToInt(step -> step.requiredConstruction)
-            .max().orElse(target.constructionLevel());
-        secondarySkillLevel = target.levels.entrySet().stream()
-            .filter(requirement -> requirement.getKey() != Skill.CONSTRUCTION)
-            .mapToInt(Map.Entry::getValue)
-            .max().orElse(0);
+        int maximumConstruction = steps.isEmpty() ? target.constructionLevel() : Integer.MIN_VALUE;
+        for (Step step : steps)
+        {
+            maximumConstruction = Math.max(maximumConstruction, step.requiredConstruction);
+        }
+        requiredConstruction = maximumConstruction;
+        secondarySkillLevel = target.secondarySkillLevel;
         this.replacement = replacement;
         this.removeDecoration = removeDecoration;
         this.empty = empty;

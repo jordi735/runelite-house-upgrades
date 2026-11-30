@@ -12,8 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.function.ToIntFunction;
-import java.util.stream.Collectors;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.DBTableID.Furniture;
 
@@ -75,24 +75,27 @@ final class UpgradeEngine
 
         Map<Integer, Integer> positions = ordinals.getOrDefault(placement.hotspotId, Map.of());
         List<Candidate> candidates = new ArrayList<>();
+        int boostedConstruction = baseConstruction + stewBoost;
         for (FurnitureCatalog.Rule rule : hotspotRules.values())
         {
             Recipe recipe = recipes.get(rule.rowId);
             if (recipe == null || (!empty && !rule.progression.equals(currentRule.progression))
                 || (!showEventRewards && rule.eventRewardRequired)
-                || excludedMaterials.stream().anyMatch(recipe.materials::containsKey))
+                || usesAnyExcludedMaterial(recipe.materials, excludedMaterials))
             {
                 continue;
             }
 
-            int construction = baseConstruction + stewBoost + (crystalSaw && rule.sawEligible ? 3 : 0);
+            int construction = boostedConstruction + (crystalSaw && rule.sawEligible ? 3 : 0);
             if (recipe.constructionLevel() <= construction
-                && recipe.levels.entrySet().stream().allMatch(requirement ->
-                    requirement.getKey() == Skill.CONSTRUCTION
-                        || otherLevels.applyAsInt(requirement.getKey()) >= requirement.getValue()))
+                && recipe.meetsOtherRequirements(otherLevels))
             {
                 candidates.add(new Candidate(rule, recipe, positions.getOrDefault(rule.rowId, -1)));
             }
+        }
+        if (candidates.isEmpty())
+        {
+            return List.of();
         }
 
         Map<String, UpgradeOption> options = new LinkedHashMap<>();
@@ -123,6 +126,18 @@ final class UpgradeEngine
             .thenComparing(option -> option.targetName)
             .thenComparingInt(option -> option.targetRowId));
         return List.copyOf(result);
+    }
+
+    private static boolean usesAnyExcludedMaterial(Map<Integer, Integer> materials, Set<Integer> excluded)
+    {
+        for (Integer item : excluded)
+        {
+            if (materials.containsKey(item))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isHigherTier(Recipe target, Recipe installed)
@@ -186,25 +201,45 @@ final class UpgradeEngine
 
         List<UpgradeOption.Step> steps = new ArrayList<>();
         Map<Integer, Integer> materials = new LinkedHashMap<>();
-        Map<Skill, Integer> levels = new EnumMap<>(Skill.class);
+        Map<Skill, Integer> levels = null;
         for (Candidate candidate : path)
         {
             Recipe recipe = candidate.recipe;
             steps.add(new UpgradeOption.Step(candidate.rule.installedRowId, recipe.name, recipe.constructionLevel(),
                 steps.isEmpty() && (empty || replacement)));
             recipe.materials.forEach((item, count) -> materials.merge(item, count, Math::addExact));
-            recipe.levels.forEach((skill, level) -> levels.merge(skill, level, Math::max));
+            if (recipe.hasOtherRequirements)
+            {
+                if (levels == null)
+                {
+                    levels = new EnumMap<>(Skill.class);
+                }
+                for (Map.Entry<Skill, Integer> requirement : recipe.levels.entrySet())
+                {
+                    if (requirement.getKey() != Skill.CONSTRUCTION)
+                    {
+                        levels.merge(requirement.getKey(), requirement.getValue(), Math::max);
+                    }
+                }
+            }
         }
-        List<String> requirements = levels.entrySet().stream()
-            .filter(requirement -> requirement.getKey() != Skill.CONSTRUCTION)
-            .map(requirement -> requirement.getValue() + " " + requirement.getKey().getName())
-            .collect(Collectors.toList());
-        if (SCROLL_FINISHES.contains(target.recipe.rowId))
+        boolean scrollFinish = SCROLL_FINISHES.contains(target.recipe.rowId);
+        String requirements = "";
+        if (levels != null || scrollFinish)
         {
-            requirements.add("Use the scroll on the built furniture");
+            StringJoiner text = new StringJoiner(", ");
+            if (levels != null)
+            {
+                levels.forEach((skill, level) -> text.add(level + " " + skill.getName()));
+            }
+            if (scrollFinish)
+            {
+                text.add("Use the scroll on the built furniture");
+            }
+            requirements = text.toString();
         }
         options.put(key, new UpgradeOption(currentName, target.recipe, replacement, removeDecoration, empty,
-            String.join(", ", requirements), steps, materials));
+            requirements, steps, materials));
     }
 
     private static final class Candidate
@@ -252,6 +287,9 @@ final class UpgradeEngine
         final int rowId;
         final String name;
         final Map<Skill, Integer> levels;
+        final int secondarySkillLevel;
+        private final boolean hasOtherRequirements;
+        private final int constructionLevel;
         final Map<Integer, Integer> materials;
         final int relativeSource;
         final List<Integer> absoluteSources;
@@ -263,6 +301,20 @@ final class UpgradeEngine
             this.rowId = rowId;
             this.name = rowId == RAGING_ECHOES_SCRYING_POOL ? "Raging Echoes scrying pool" : name;
             this.levels = Map.copyOf(levels);
+            constructionLevel = this.levels.getOrDefault(Skill.CONSTRUCTION, Integer.MAX_VALUE);
+            hasOtherRequirements = this.levels.size() > (this.levels.containsKey(Skill.CONSTRUCTION) ? 1 : 0);
+            int maximumOtherLevel = hasOtherRequirements ? Integer.MIN_VALUE : 0;
+            if (hasOtherRequirements)
+            {
+                for (Map.Entry<Skill, Integer> requirement : this.levels.entrySet())
+                {
+                    if (requirement.getKey() != Skill.CONSTRUCTION)
+                    {
+                        maximumOtherLevel = Math.max(maximumOtherLevel, requirement.getValue());
+                    }
+                }
+            }
+            secondarySkillLevel = maximumOtherLevel;
             this.materials = Map.copyOf(materials);
             this.relativeSource = relativeSource;
             this.absoluteSources = List.copyOf(absoluteSources);
@@ -271,7 +323,24 @@ final class UpgradeEngine
 
         int constructionLevel()
         {
-            return levels.getOrDefault(Skill.CONSTRUCTION, Integer.MAX_VALUE);
+            return constructionLevel;
+        }
+
+        private boolean meetsOtherRequirements(ToIntFunction<Skill> playerLevels)
+        {
+            if (!hasOtherRequirements)
+            {
+                return true;
+            }
+            for (Map.Entry<Skill, Integer> requirement : levels.entrySet())
+            {
+                if (requirement.getKey() != Skill.CONSTRUCTION
+                    && playerLevels.applyAsInt(requirement.getKey()) < requirement.getValue())
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         boolean accepts(int sourcePosition, int targetPosition)
