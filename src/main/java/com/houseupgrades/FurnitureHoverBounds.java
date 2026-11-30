@@ -2,6 +2,7 @@ package com.houseupgrades;
 
 import net.runelite.api.AABB;
 import net.runelite.api.Client;
+import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
 import net.runelite.api.GroundObject;
 import net.runelite.api.Model;
@@ -9,6 +10,7 @@ import net.runelite.api.Perspective;
 import net.runelite.api.Point;
 import net.runelite.api.Renderable;
 import net.runelite.api.TileObject;
+import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
 
 final class FurnitureHoverBounds
@@ -34,7 +36,9 @@ final class FurnitureHoverBounds
     boolean misses(TileObject object, WorldView view, Point mouse)
     {
         Renderable renderable;
-        int orientation;
+        int orientation = 0;
+        int offsetX = 0;
+        int offsetY = 0;
         if (object instanceof GameObject)
         {
             GameObject game = (GameObject) object;
@@ -44,7 +48,27 @@ final class FurnitureHoverBounds
         else if (object instanceof GroundObject)
         {
             renderable = ((GroundObject) object).getRenderable();
-            orientation = 0;
+        }
+        else if (object instanceof WallObject)
+        {
+            WallObject wall = (WallObject) object;
+            if (wall.getRenderable2() != null)
+            {
+                return false;
+            }
+            renderable = wall.getRenderable1();
+        }
+        else if (object instanceof DecorativeObject)
+        {
+            DecorativeObject decoration = (DecorativeObject) object;
+            if (decoration.getRenderable2() != null)
+            {
+                return false;
+            }
+            renderable = decoration.getRenderable();
+            // The primary clickbox is offset in the tile plane.
+            offsetX = decoration.getXOffset();
+            offsetY = decoration.getYOffset();
         }
         else
         {
@@ -55,16 +79,18 @@ final class FurnitureHoverBounds
             return false;
         }
 
-        Model model = (Model) renderable;
+        return missesModel((Model) renderable, orientation, object.getX() + offsetX, object.getY() + offsetY,
+            object.getZ(), view, mouse);
+    }
+
+    private boolean missesModel(Model model, int orientation, int x, int y, int z, WorldView view, Point mouse)
+    {
         AABB bounds = model.getAABB(orientation);
         if (bounds == null)
         {
             return false;
         }
-        int x = object.getX();
-        int y = object.getY();
-        int z = object.getZ();
-        // Match the axes and pose used by Perspective.getClickbox for these objects.
+        // Match the axes used by Perspective.getClickbox.
         fillCorners(cornerX, bounds.getCenterX(), bounds.getExtremeX(), 1);
         fillCorners(cornerY, bounds.getCenterZ(), bounds.getExtremeZ(), 2);
         fillCorners(cornerZ, bounds.getCenterY(), bounds.getExtremeY(), 4);

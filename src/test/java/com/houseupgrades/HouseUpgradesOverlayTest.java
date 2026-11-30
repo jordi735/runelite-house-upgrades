@@ -4,7 +4,6 @@ import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -14,11 +13,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.runelite.api.AABB;
 import net.runelite.api.Client;
+import net.runelite.api.DecorativeObject;
 import net.runelite.api.GroundObject;
 import net.runelite.api.Model;
 import net.runelite.api.Point;
 import net.runelite.api.Skill;
 import net.runelite.api.TileObject;
+import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
@@ -161,6 +162,15 @@ public class HouseUpgradesOverlayTest
     @Test
     public void aModelMissStillDefersToRuneLiteWhenItsFallbackTileIsUnderTheMouse() throws Exception
     {
+        for (Class<? extends TileObject> type : List.of(GroundObject.class, WallObject.class, DecorativeObject.class))
+        {
+            assertFallbackTileIsUsedOnlyForNullClickbox(type);
+        }
+    }
+
+    private static void assertFallbackTileIsUsedOnlyForNullClickbox(Class<? extends TileObject> type)
+        throws Exception
+    {
         Client client = proxy(Client.class, (self, method, args) ->
         {
             switch (method.getName())
@@ -184,14 +194,14 @@ public class HouseUpgradesOverlayTest
         AtomicReference<Polygon> tile = new AtomicReference<>();
         AtomicReference<Shape> clickbox = new AtomicReference<>(new Rectangle(240, 150, 30, 30));
         AtomicInteger clickboxCalls = new AtomicInteger();
-        GroundObject floor = proxy(GroundObject.class, (self, method, args) ->
+        TileObject object = proxy(type, (self, method, args) ->
         {
             switch (method.getName())
             {
-                case "getPlane": case "getX": case "getZ": return 0;
+                case "getPlane": case "getX": case "getZ": case "getXOffset": case "getYOffset": return 0;
                 case "getY": return 1024;
                 case "getWorldView": return view;
-                case "getRenderable": return model;
+                case "getRenderable": case "getRenderable1": return model;
                 case "getCanvasTilePoly": return tile.get();
                 case "getClickbox":
                     clickboxCalls.incrementAndGet();
@@ -201,7 +211,7 @@ public class HouseUpgradesOverlayTest
         });
 
         Fixture fixture = new Fixture(client);
-        List<HouseUpgradesPlugin.Highlight> highlights = List.of(highlight(floor, "Floor decoration"));
+        List<HouseUpgradesPlugin.Highlight> highlights = List.of(highlight(object, "Furniture"));
         fixture.render(highlights);
         assertEquals(0, clickboxCalls.get());
         assertTrue(fixture.tooltips.getTooltips().isEmpty());
@@ -214,28 +224,33 @@ public class HouseUpgradesOverlayTest
         clickbox.set(null);
         fixture.render(highlights);
         assertEquals(2, clickboxCalls.get());
-        assertTrue(fixture.tooltip().startsWith("Floor decoration"));
+        assertTrue(fixture.tooltip().startsWith("Furniture"));
     }
 
     private static final class Fixture
     {
         final TooltipManager tooltips = new TooltipManager();
-        final HouseUpgradesPlugin plugin = new HouseUpgradesPlugin();
-        final Field highlights;
         final HouseUpgradesOverlay overlay;
+        private List<HouseUpgradesPlugin.Highlight> highlights = List.of();
 
         Fixture(Client client) throws Exception
         {
-            highlights = HouseUpgradesPlugin.class.getDeclaredField("highlights");
-            highlights.setAccessible(true);
+            HouseUpgradesPlugin plugin = new HouseUpgradesPlugin()
+            {
+                @Override
+                List<Highlight> getHighlights()
+                {
+                    return highlights;
+                }
+            };
             Constructor<ModelOutlineRenderer> renderer = ModelOutlineRenderer.class.getDeclaredConstructor(Client.class);
             renderer.setAccessible(true);
             overlay = new HouseUpgradesOverlay(client, plugin, renderer.newInstance(client), tooltips);
         }
 
-        void render(List<HouseUpgradesPlugin.Highlight> highlights) throws IllegalAccessException
+        void render(List<HouseUpgradesPlugin.Highlight> highlights)
         {
-            this.highlights.set(plugin, highlights);
+            this.highlights = highlights;
             tooltips.clear();
             overlay.render(null);
         }

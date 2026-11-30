@@ -16,19 +16,127 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.function.Predicate;
+import javax.accessibility.AccessibleValue;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 import org.junit.Test;
 
 public class HouseUpgradesPanelTest
 {
     private static final int FINE = 2;
     private static final int ORNATE = 3;
+
+    @Test
+    public void openingARecipeCreatesControlsAndPreservesPreviewBeforeAcknowledgement() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(false, false);
+            fixture.publish(fixture.shopping.select(fixture.snapshot.placements.get(0).id, FINE));
+            fixture.toggle("Gallery");
+            assertNull(find(fixture.panel, JComboBox.class, combo -> true));
+
+            fixture.toggle("Sculpture");
+            fixture.findRecipeControls();
+            assertEquals(1, fixture.choices.getSelectedIndex());
+            assertTrue(fixture.requests.isEmpty());
+            fixture.include.doClick(0);
+            fixture.toggle("Sculpture");
+            fixture.toggle("Sculpture");
+            assertSame(fixture.choices, find(fixture.panel, JComboBox.class, combo -> true));
+            assertEquals(1, fixture.choices.getSelectedIndex());
+            assertFalse(fixture.include.isSelected());
+            assertEquals(1, fixture.requests.size());
+        });
+    }
+
+    @Test
+    public void reopenedRoomAndBothTabsReadLatestStock() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(true);
+            JComponent recipeRow = materialRow(fixture.panel);
+            assertEquals("Have 0 / Need 8", recipeRow.getToolTipText());
+            fixture.toggle("Gallery");
+            fixture.publish(fixture.shopping.updateInventory(Map.of(ItemID.GOLD_LEAF, 7L)));
+            assertEquals("Have 0 / Need 8", recipeRow.getToolTipText());
+            fixture.toggle("Gallery");
+            assertEquals("Have 7 / Need 8", recipeRow.getToolTipText());
+
+            MaterialTabGroup tabs = find(fixture.panel, MaterialTabGroup.class, group -> true);
+            JComponent totalRow = materialRow(tabs.getTab(1).getContent());
+            assertEquals("Have 0 / Need 8", totalRow.getToolTipText());
+            tabs.select(tabs.getTab(1));
+            assertSame(totalRow, materialRow(fixture.panel));
+            assertEquals("Have 7 / Need 8", totalRow.getToolTipText());
+            fixture.publish(fixture.shopping.updateInventory(Map.of(ItemID.GOLD_LEAF, 8L)));
+            assertEquals("Have 8 / Need 8", totalRow.getToolTipText());
+            assertEquals("Have 7 / Need 8", recipeRow.getToolTipText());
+            tabs.select(tabs.getTab(0));
+            assertSame(recipeRow, materialRow(fixture.panel));
+            assertEquals("Have 8 / Need 8", recipeRow.getToolTipText());
+            fixture.publish(fixture.shopping.select(fixture.snapshot.placements.get(0).id, null));
+            assertNull(totalRow.getParent());
+        });
+    }
+
+    @Test
+    public void accessibleDisclosuresOpenAndCloseWithoutLosingStock() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(true, false);
+            fixture.setDisclosureValue("Gallery", 1);
+            assertNull(find(fixture.panel, JComboBox.class, combo -> true));
+
+            fixture.setDisclosureValue("Sculpture", 1);
+            fixture.findRecipeControls();
+            JComponent row = materialRow(fixture.panel);
+            fixture.publish(fixture.shopping.updateInventory(Map.of(ItemID.GOLD_LEAF, 7L)));
+            assertEquals("Have 7 / Need 8", row.getToolTipText());
+
+            fixture.setDisclosureValue("Sculpture", 0);
+            fixture.publish(fixture.shopping.updateInventory(Map.of(ItemID.GOLD_LEAF, 8L)));
+            assertEquals("Have 7 / Need 8", row.getToolTipText());
+            fixture.setDisclosureValue("Sculpture", 1);
+            assertSame(row, materialRow(fixture.panel));
+            assertEquals("Have 8 / Need 8", row.getToolTipText());
+            assertTrue(fixture.requests.isEmpty());
+        });
+    }
+
+    @Test
+    public void accessibleIncludeAndAcknowledgementsDoNotEchoSelections() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(true);
+            AccessibleValue include = fixture.include.getAccessibleContext().getAccessibleValue();
+            assertTrue(include.setCurrentAccessibleValue(0));
+            assertFalse(fixture.include.isSelected());
+            assertEquals(1, fixture.requests.size());
+            fixture.choices.setSelectedIndex(1);
+            assertEquals(1, fixture.requests.size());
+            fixture.acknowledgeNext();
+            assertTrue(fixture.requests.isEmpty());
+            assertTrue(fixture.snapshot.totals.isEmpty());
+
+            assertTrue(include.setCurrentAccessibleValue(1));
+            assertTrue(fixture.include.isSelected());
+            assertEquals(1, fixture.requests.size());
+            fixture.acknowledgeNext();
+            assertTrue(fixture.requests.isEmpty());
+            assertEquals(Integer.valueOf(FINE), fixture.snapshot.placements.get(0).selectedTargetRowId);
+        });
+    }
 
     @Test
     public void stockRefreshPreservesPendingIncludeAndNextTarget() throws Exception
@@ -251,6 +359,13 @@ public class HouseUpgradesPanelTest
         return null;
     }
 
+    private static JComponent materialRow(Container panel)
+    {
+        MaterialListPanel materials = find(panel, MaterialListPanel.class, list -> list.getComponentCount() != 0);
+        assertNotNull(materials);
+        return (JComponent) materials.getComponent(0);
+    }
+
     private static final class Fixture
     {
         private final ShoppingList shopping = new ShoppingList();
@@ -264,6 +379,11 @@ public class HouseUpgradesPanelTest
         private JCheckBox include;
 
         private Fixture(boolean initiallyIncluded)
+        {
+            this(initiallyIncluded, true);
+        }
+
+        private Fixture(boolean initiallyIncluded, boolean openRecipe)
         {
             ShoppingList.Room room = new ShoppingList.Room("gallery", "Gallery", 0, 1, 1);
             placement = new ShoppingList.Placement("slot", 1, "Gallery · Ground floor",
@@ -290,7 +410,10 @@ public class HouseUpgradesPanelTest
                     publish(next);
                 });
             });
-            openRecipe();
+            if (openRecipe)
+            {
+                openRecipe();
+            }
         }
 
         private ShoppingList.Snapshot scan(long generation, List<ShoppingList.Placement> placements)
@@ -302,6 +425,11 @@ public class HouseUpgradesPanelTest
         {
             toggle("Gallery");
             toggle("Sculpture");
+            findRecipeControls();
+        }
+
+        private void findRecipeControls()
+        {
             choices = find(panel, JComboBox.class, combo -> true);
             include = find(panel, JCheckBox.class, check -> "Include in totals".equals(check.getText()));
             assertNotNull(choices);
@@ -310,10 +438,20 @@ public class HouseUpgradesPanelTest
 
         private void toggle(String title)
         {
+            disclosure(title).doClick(0);
+        }
+
+        private void setDisclosureValue(String title, int value)
+        {
+            assertTrue(disclosure(title).getAccessibleContext().getAccessibleValue().setCurrentAccessibleValue(value));
+        }
+
+        private JToggleButton disclosure(String title)
+        {
             JToggleButton button = find(panel, JToggleButton.class,
                 control -> control.getAccessibleContext().getAccessibleName().startsWith(title));
             assertNotNull(button);
-            button.doClick(0);
+            return button;
         }
 
         private void publish(ShoppingList.Snapshot next)

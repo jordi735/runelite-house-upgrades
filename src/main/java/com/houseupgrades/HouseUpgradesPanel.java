@@ -1,25 +1,23 @@
 package com.houseupgrades;
 
+import static com.houseupgrades.SidebarControls.DIVIDER_COLOR;
+import static com.houseupgrades.SidebarControls.REVEAL_ON_FOCUS;
+import static com.houseupgrades.SidebarControls.paintKeyboardFocus;
 import static com.houseupgrades.SidebarText.LABEL_SIZE;
 import static com.houseupgrades.SidebarText.label;
 import static com.houseupgrades.SidebarText.setWrappedText;
 
-import java.awt.BasicStroke;
+import com.houseupgrades.SidebarControls.DisclosureButton;
+import com.houseupgrades.SidebarControls.KeyboardTab;
+import com.houseupgrades.SidebarControls.SidebarCheckBox;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Graphics;
-import java.awt.Graphics2D;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
-import java.awt.RenderingHints;
-import java.awt.event.ActionEvent;
-import java.awt.event.FocusAdapter;
-import java.awt.event.FocusEvent;
 import java.awt.event.ItemEvent;
-import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,18 +29,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.IntFunction;
-import javax.accessibility.AccessibleAction;
-import javax.accessibility.AccessibleContext;
-import javax.accessibility.AccessibleRole;
-import javax.accessibility.AccessibleState;
-import javax.accessibility.AccessibleStateSet;
 import javax.inject.Inject;
-import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -50,12 +41,8 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JToggleButton;
-import javax.swing.KeyStroke;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
-import javax.swing.border.Border;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
@@ -68,20 +55,6 @@ final class HouseUpgradesPanel extends PluginPanel
 {
     private static final String ENTER_HOUSE = "Enter your POH in Building Mode to see available furniture.";
     private static final int CARD_TEXT_WIDTH = 166;
-    private static final Color DIVIDER_COLOR = new Color(0x3f3f3f);
-    private static final FocusAdapter REVEAL_ON_FOCUS = new FocusAdapter()
-    {
-        @Override
-        public void focusGained(FocusEvent event)
-        {
-            if (!event.isTemporary())
-            {
-                JComponent component = (JComponent) event.getComponent();
-                component.scrollRectToVisible(new Rectangle(0, 0, component.getWidth(), component.getHeight()));
-            }
-        }
-    };
-
     private final IntFunction<AsyncBufferedImage> itemImages;
     private final Column upgrades = new Column();
     private final Column totals = new Column();
@@ -145,6 +118,22 @@ final class HouseUpgradesPanel extends PluginPanel
         totals.add(totalsHint);
         totals.add(materialsHeader);
         totals.add(totalMaterials);
+        upgradeTab.setOnSelectEvent(() ->
+        {
+            if (current != null)
+            {
+                updateRoomInventory(current.inventory);
+            }
+            return true;
+        });
+        materialsTab.setOnSelectEvent(() ->
+        {
+            if (current != null)
+            {
+                totalMaterials.updateInventory(current.inventory);
+            }
+            return true;
+        });
     }
 
     void setSelectionListener(SelectionListener callback)
@@ -186,8 +175,23 @@ final class HouseUpgradesPanel extends PluginPanel
 
     void update(ShoppingList.Snapshot snapshot, long acknowledged)
     {
-        if (snapshot == current && acknowledged == acknowledgedSelection)
+        ShoppingList.Snapshot previous = current;
+        current = snapshot;
+        if (previous != null && acknowledged == acknowledgedSelection
+            && previous.active == snapshot.active && previous.placements == snapshot.placements
+            && previous.rooms == snapshot.rooms && previous.totals == snapshot.totals)
         {
+            if (previous.inventory != snapshot.inventory)
+            {
+                if (materialsTab.isSelected())
+                {
+                    totalMaterials.updateInventory(snapshot.inventory);
+                }
+                else
+                {
+                    updateRoomInventory(snapshot.inventory);
+                }
+            }
             return;
         }
 
@@ -196,7 +200,7 @@ final class HouseUpgradesPanel extends PluginPanel
         acknowledgedSelection = acknowledged;
         scanStatus.setVisible(!snapshot.active && (!placements.isEmpty() || !snapshot.totals.isEmpty()));
         int selected = (int) placements.stream().filter(placement -> placement.selectedTargetRowId != null).count();
-        boolean activeChanged = current == null || current.active != snapshot.active;
+        boolean activeChanged = previous == null || previous.active != snapshot.active;
         String emptyUpgrades = snapshot.active ? "No furniture matches your filters." : ENTER_HOUSE;
         updateRooms(snapshot.rooms, emptyUpgrades, activeChanged);
 
@@ -206,7 +210,7 @@ final class HouseUpgradesPanel extends PluginPanel
             materialsTab.setText(materialTabTitle);
         }
         boolean hasTotals = !snapshot.totals.isEmpty();
-        boolean guidanceChanged = activeChanged || current.placements.isEmpty() != placements.isEmpty();
+        boolean guidanceChanged = activeChanged || previous.placements.isEmpty() != placements.isEmpty();
         if (!hasTotals && (guidanceChanged || !totalsHint.isVisible()))
         {
             String hint = placements.isEmpty() ? emptyUpgrades : "Include furniture in your plan to see materials here.";
@@ -215,8 +219,22 @@ final class HouseUpgradesPanel extends PluginPanel
         totalsHint.setVisible(!hasTotals);
         materialsHeader.setVisible(hasTotals);
         totalMaterials.setVisible(hasTotals);
-        totalMaterials.update(snapshot.totals);
-        current = snapshot;
+        if (materialsTab.isSelected())
+        {
+            totalMaterials.update(snapshot.totals, snapshot.inventory);
+        }
+        else
+        {
+            totalMaterials.updateRequirements(snapshot.totals);
+        }
+    }
+
+    private void updateRoomInventory(Map<Integer, Long> inventory)
+    {
+        for (RoomSection room : rooms.values())
+        {
+            room.updateInventory(inventory);
+        }
     }
 
     private void reconcileSelections(List<ShoppingList.Entry> placements, long acknowledged)
@@ -290,15 +308,6 @@ final class HouseUpgradesPanel extends PluginPanel
         header.add(sectionLabel("Need"), BorderLayout.EAST);
         header.setMaximumSize(new Dimension(Integer.MAX_VALUE, header.getPreferredSize().height));
         return header;
-    }
-
-    private static void paintKeyboardFocus(JComponent component, Graphics graphics)
-    {
-        if (component.isFocusOwner())
-        {
-            graphics.setColor(ColorScheme.BRAND_ORANGE);
-            graphics.drawRect(1, 1, component.getWidth() - 3, component.getHeight() - 3);
-        }
     }
 
     private static JLabel message(String text)
@@ -497,7 +506,7 @@ final class HouseUpgradesPanel extends PluginPanel
             content.setBorder(BorderFactory.createEmptyBorder(0, 7, 0, 0));
             content.setVisible(false);
             toggle.setBorder(BorderFactory.createEmptyBorder(6, 7, 1, 7));
-            toggle.addActionListener(event ->
+            toggle.addItemListener(event ->
             {
                 content.setVisible(toggle.isSelected());
                 update(group);
@@ -563,6 +572,17 @@ final class HouseUpgradesPanel extends PluginPanel
                     children.add(slots.get(id));
                 }
                 showChildren(content, children);
+            }
+        }
+
+        private void updateInventory(Map<Integer, Long> inventory)
+        {
+            if (toggle.isSelected())
+            {
+                for (PlacementCard slot : slots.values())
+                {
+                    slot.updateInventory(inventory);
+                }
             }
         }
 
@@ -657,19 +677,13 @@ final class HouseUpgradesPanel extends PluginPanel
     {
         private final RoomSection room;
         private final DisclosureButton toggle = new DisclosureButton();
-        private final JPanel detailBody = new JPanel(new BorderLayout(0, 6));
-        private final JComboBox<TargetChoice> choices = new JComboBox<>();
-        private final JCheckBox include = new SidebarCheckBox("Include in totals", false);
-        private final JLabel requirements = label(false, ColorScheme.LIGHT_GRAY_COLOR);
-        private final JLabel recipeHeading = sectionLabel("Required materials");
-        private final JLabel recipeEmpty = label(false, ColorScheme.LIGHT_GRAY_COLOR);
-        private final MaterialListPanel recipeMaterials = new MaterialListPanel(itemImages, CARD_TEXT_WIDTH, false);
         private ShoppingList.Entry entry;
         private String slotLocation = "";
-        private ShoppingList.Option shownOption;
         private Integer manualPreviewRowId;
         private PendingSelection shownPending;
-        private boolean updatingChoices;
+        private int previewIndex = -1;
+        private boolean included;
+        private RecipeDetails details;
 
         private PlacementCard(RoomSection room)
         {
@@ -678,66 +692,28 @@ final class HouseUpgradesPanel extends PluginPanel
             setBackground(ColorScheme.DARKER_GRAY_COLOR);
             setAlignmentX(Component.LEFT_ALIGNMENT);
             setBorder(BorderFactory.createLineBorder(DIVIDER_COLOR));
-            toggle.addActionListener(event ->
-            {
-                detailBody.setVisible(toggle.isSelected());
-                if (toggle.isSelected())
-                {
-                    updatePreview();
-                }
-                updateCaption();
-                refresh(this);
-            });
+            toggle.addItemListener(event -> toggleDetails());
             add(toggle, BorderLayout.NORTH);
+        }
 
-            choices.setFont(FontManager.getDefaultFont().deriveFont(LABEL_SIZE));
-            choices.setMinimumSize(new Dimension(0, choices.getMinimumSize().height));
-            choices.addFocusListener(REVEAL_ON_FOCUS);
-            choices.addItemListener(event ->
+        private void toggleDetails()
+        {
+            if (toggle.isSelected())
             {
-                if (!updatingChoices && event.getStateChange() == ItemEvent.SELECTED)
+                if (details == null)
                 {
-                    manualPreviewRowId = ((TargetChoice) event.getItem()).rowId;
-                    updatePreview();
-                    if (include.isSelected())
-                    {
-                        notifySelection();
-                    }
+                    details = new RecipeDetails();
+                    add(details, BorderLayout.CENTER);
                 }
-            });
-
-            JLabel targetLabel = sectionLabel("Target");
-            targetLabel.setLabelFor(choices);
-            include.addActionListener(event -> notifySelection());
-            JPanel target = new JPanel(new BorderLayout(0, 4));
-            target.setOpaque(false);
-            target.add(targetLabel, BorderLayout.NORTH);
-            target.add(choices, BorderLayout.CENTER);
-            target.add(include, BorderLayout.SOUTH);
-
-            JPanel details = new JPanel(new BorderLayout(0, 4));
-            details.setOpaque(false);
-            details.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, DIVIDER_COLOR),
-                BorderFactory.createEmptyBorder(6, 0, 0, 0)));
-            details.add(requirements, BorderLayout.NORTH);
-            JPanel ingredients = new JPanel();
-            ingredients.setOpaque(false);
-            ingredients.setLayout(new BoxLayout(ingredients, BoxLayout.Y_AXIS));
-            recipeHeading.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
-            recipeHeading.setVisible(false);
-            recipeEmpty.setText("No materials required.");
-            recipeEmpty.setVisible(false);
-            ingredients.add(recipeHeading);
-            ingredients.add(recipeEmpty);
-            ingredients.add(recipeMaterials);
-            details.add(ingredients, BorderLayout.CENTER);
-            detailBody.setOpaque(false);
-            detailBody.setBorder(BorderFactory.createEmptyBorder(2, 9, 8, 9));
-            detailBody.add(target, BorderLayout.NORTH);
-            detailBody.add(details, BorderLayout.CENTER);
-            detailBody.setVisible(false);
-            add(detailBody, BorderLayout.CENTER);
+                details.update();
+                details.setVisible(true);
+            }
+            else
+            {
+                details.setVisible(false);
+            }
+            updateCaption();
+            refresh(this);
         }
 
         private void update(ShoppingList.Entry next, String floor)
@@ -745,14 +721,10 @@ final class HouseUpgradesPanel extends PluginPanel
             PendingSelection pending = pendingSelections.get(next.id);
             if (next.equals(entry) && pending == shownPending)
             {
+                updateInventory(current.inventory);
                 return;
             }
 
-            if (entry == null || !next.title.equals(entry.title))
-            {
-                choices.getAccessibleContext().setAccessibleName("Available upgrades for " + next.title);
-                include.getAccessibleContext().setAccessibleName("Include upgrade for " + next.title + " in totals");
-            }
             String floorSuffix = " · " + floor + " · ";
             int slotStart = next.location.indexOf(floorSuffix);
             slotLocation = slotStart >= 0 ? next.location.substring(slotStart + floorSuffix.length()) : "";
@@ -764,36 +736,27 @@ final class HouseUpgradesPanel extends PluginPanel
             {
                 manualPreviewRowId = null;
             }
-            int previewIndex = selectedIndex >= 0 ? selectedIndex : manualIndex;
+            included = selectedIndex >= 0;
+            previewIndex = included ? selectedIndex : manualIndex;
             if (previewIndex < 0 && !next.options.isEmpty())
             {
                 previewIndex = 0;
             }
 
-            updatingChoices = true;
-            try
-            {
-                if (entry == null || !sameChoices(entry.options, next.options))
-                {
-                    choices.setModel(new DefaultComboBoxModel<>(targetChoices(next.options)));
-                }
-                if (choices.getSelectedIndex() != previewIndex)
-                {
-                    choices.setSelectedIndex(previewIndex);
-                }
-            }
-            finally
-            {
-                updatingChoices = false;
-            }
-            include.setSelected(selectedIndex >= 0);
-            include.setEnabled(!next.options.isEmpty());
             entry = next;
             shownPending = pending;
             updateCaption();
             if (toggle.isSelected())
             {
-                updatePreview();
+                details.update();
+            }
+        }
+
+        private void updateInventory(Map<Integer, Long> inventory)
+        {
+            if (toggle.isSelected())
+            {
+                details.recipeMaterials.updateInventory(inventory);
             }
         }
 
@@ -801,10 +764,10 @@ final class HouseUpgradesPanel extends PluginPanel
         {
             String caption = slotLocation;
             String tooltip = entry.location;
-            if (!toggle.isSelected() && include.isSelected())
+            if (!toggle.isSelected() && included)
             {
-                Object target = choices.getSelectedItem();
-                String planned = target == null ? "Planned" : "Planned " + target;
+                ShoppingList.Option target = previewedOption();
+                String planned = target == null ? "Planned" : "Planned " + targetTitle(target);
                 caption = slotLocation.isBlank() ? planned : planned + " · " + slotLocation;
                 tooltip += " · " + planned;
             }
@@ -815,16 +778,27 @@ final class HouseUpgradesPanel extends PluginPanel
             }
         }
 
+        private String targetTitle(ShoppingList.Option option)
+        {
+            for (ShoppingList.Option other : entry.options)
+            {
+                if (other != option && other.title.equals(option.title))
+                {
+                    return TargetChoice.title(option, true);
+                }
+            }
+            return option.title;
+        }
+
         private ShoppingList.Option previewedOption()
         {
-            int index = choices.getSelectedIndex();
-            return index < 0 ? null : entry.options.get(index);
+            return previewIndex < 0 ? null : entry.options.get(previewIndex);
         }
 
         private void notifySelection()
         {
             ShoppingList.Option option = previewedOption();
-            Integer target = include.isSelected() && option != null ? option.targetRowId : null;
+            Integer target = included && option != null ? option.targetRowId : null;
             PendingSelection pending = new PendingSelection(++issuedSelection, target);
             pendingSelections.put(entry.id, pending);
             shownPending = pending;
@@ -832,228 +806,152 @@ final class HouseUpgradesPanel extends PluginPanel
             selectionListener.select(entry.id, target, pending.sequence);
         }
 
-        private void updatePreview()
+        @Override
+        public Dimension getMaximumSize()
         {
-            ShoppingList.Option option = previewedOption();
-            String target = Objects.toString(choices.getSelectedItem(), null);
-            if (!Objects.equals(choices.getToolTipText(), target))
+            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        }
+
+        private final class RecipeDetails extends JPanel
+        {
+            private final JComboBox<TargetChoice> choices = new JComboBox<>();
+            private final JCheckBox include = new SidebarCheckBox("Include in totals", false);
+            private final JLabel requirements = label(false, ColorScheme.LIGHT_GRAY_COLOR);
+            private final JLabel recipeHeading = sectionLabel("Required materials");
+            private final JLabel recipeEmpty = label(false, ColorScheme.LIGHT_GRAY_COLOR);
+            private final MaterialListPanel recipeMaterials = new MaterialListPanel(itemImages, CARD_TEXT_WIDTH, false);
+            private List<ShoppingList.Option> shownChoices = List.of();
+            private ShoppingList.Option shownOption;
+            private String shownTitle;
+            private String shownDescription;
+            private boolean updatingControls;
+
+            private RecipeDetails()
             {
-                choices.setToolTipText(target);
-            }
-            if (Objects.equals(shownOption, option))
-            {
-                return;
-            }
-            ShoppingList.Option previous = shownOption;
-            shownOption = option;
-            if (option != null)
-            {
-                String description = describeRecipe(option);
-                if (previous == null || !description.equals(describeRecipe(previous)))
+                super(new BorderLayout(0, 6));
+                choices.setFont(FontManager.getDefaultFont().deriveFont(LABEL_SIZE));
+                choices.setMinimumSize(new Dimension(0, choices.getMinimumSize().height));
+                choices.addFocusListener(REVEAL_ON_FOCUS);
+                choices.addItemListener(event ->
                 {
-                    setWrappedText(requirements, description, CARD_TEXT_WIDTH);
+                    if (!updatingControls && event.getStateChange() == ItemEvent.SELECTED)
+                    {
+                        manualPreviewRowId = ((TargetChoice) event.getItem()).rowId;
+                        previewIndex = choices.getSelectedIndex();
+                        updatePreview();
+                        if (included)
+                        {
+                            notifySelection();
+                        }
+                    }
+                });
+
+                JLabel targetLabel = sectionLabel("Target");
+                targetLabel.setLabelFor(choices);
+                include.addItemListener(event ->
+                {
+                    if (!updatingControls)
+                    {
+                        included = include.isSelected();
+                        notifySelection();
+                    }
+                });
+                JPanel target = new JPanel(new BorderLayout(0, 4));
+                target.setOpaque(false);
+                target.add(targetLabel, BorderLayout.NORTH);
+                target.add(choices, BorderLayout.CENTER);
+                target.add(include, BorderLayout.SOUTH);
+
+                JPanel detailsBody = new JPanel(new BorderLayout(0, 4));
+                detailsBody.setOpaque(false);
+                detailsBody.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, DIVIDER_COLOR),
+                    BorderFactory.createEmptyBorder(6, 0, 0, 0)));
+                detailsBody.add(requirements, BorderLayout.NORTH);
+                JPanel ingredients = new JPanel();
+                ingredients.setOpaque(false);
+                ingredients.setLayout(new BoxLayout(ingredients, BoxLayout.Y_AXIS));
+                recipeHeading.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+                recipeHeading.setVisible(false);
+                recipeEmpty.setText("No materials required.");
+                recipeEmpty.setVisible(false);
+                ingredients.add(recipeHeading);
+                ingredients.add(recipeEmpty);
+                ingredients.add(recipeMaterials);
+                detailsBody.add(ingredients, BorderLayout.CENTER);
+                setOpaque(false);
+                setBorder(BorderFactory.createEmptyBorder(2, 9, 8, 9));
+                add(target, BorderLayout.NORTH);
+                add(detailsBody, BorderLayout.CENTER);
+            }
+
+            private void update()
+            {
+                if (!entry.title.equals(shownTitle))
+                {
+                    shownTitle = entry.title;
+                    choices.getAccessibleContext().setAccessibleName("Available upgrades for " + shownTitle);
+                    include.getAccessibleContext().setAccessibleName("Include upgrade for " + shownTitle + " in totals");
                 }
+                updatingControls = true;
+                try
+                {
+                    if (!sameChoices(shownChoices, entry.options))
+                    {
+                        choices.setModel(new DefaultComboBoxModel<>(targetChoices(entry.options)));
+                    }
+                    shownChoices = entry.options;
+                    if (choices.getSelectedIndex() != previewIndex)
+                    {
+                        choices.setSelectedIndex(previewIndex);
+                    }
+                    include.setSelected(included);
+                }
+                finally
+                {
+                    updatingControls = false;
+                }
+                include.setEnabled(!entry.options.isEmpty());
+                updatePreview();
             }
-            else
+
+            private void updatePreview()
             {
-                requirements.setText("");
+                ShoppingList.Option option = previewedOption();
+                String target = Objects.toString(choices.getSelectedItem(), null);
+                if (!Objects.equals(choices.getToolTipText(), target))
+                {
+                    choices.setToolTipText(target);
+                }
+                if (Objects.equals(shownOption, option))
+                {
+                    recipeMaterials.updateInventory(current.inventory);
+                    return;
+                }
+                shownOption = option;
+                String description = option == null ? "" : describeRecipe(option);
+                if (!description.equals(shownDescription))
+                {
+                    shownDescription = description;
+                    if (option == null)
+                    {
+                        requirements.setText("");
+                    }
+                    else
+                    {
+                        setWrappedText(requirements, description, CARD_TEXT_WIDTH);
+                    }
+                }
+
+                List<ShoppingList.Material> ingredients = option == null ? List.of() : option.materials;
+                recipeHeading.setVisible(!ingredients.isEmpty());
+                if (option != null && !ingredients.isEmpty())
+                {
+                    recipeHeading.setText(option.steps.size() > 1 ? "Materials for all steps" : "Required materials");
+                }
+                recipeEmpty.setVisible(option != null && ingredients.isEmpty());
+                recipeMaterials.update(ingredients, current.inventory);
             }
-            List<ShoppingList.Material> ingredients = option == null ? List.of() : option.materials;
-            recipeHeading.setVisible(!ingredients.isEmpty());
-            if (option != null && !ingredients.isEmpty())
-            {
-                recipeHeading.setText(option.steps.size() > 1 ? "Materials for all steps" : "Required materials");
-            }
-            recipeEmpty.setVisible(option != null && ingredients.isEmpty());
-            recipeMaterials.update(ingredients);
-        }
-
-        @Override
-        public Dimension getMaximumSize()
-        {
-            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-        }
-    }
-
-    private static final class DisclosureButton extends JToggleButton
-    {
-        private final JLabel title = label(true, ColorScheme.TEXT_COLOR);
-        private final JLabel summary = label(false, ColorScheme.LIGHT_GRAY_COLOR);
-        private final JLabel arrow = new JLabel(ChevronIcon.CLOSED);
-
-        private DisclosureButton()
-        {
-            setLayout(new BorderLayout(5, 0));
-            setOpaque(false);
-            setContentAreaFilled(false);
-            setFocusPainted(false);
-            setRolloverEnabled(true);
-            setBorder(BorderFactory.createEmptyBorder(7, 7, 7, 2));
-            addFocusListener(REVEAL_ON_FOCUS);
-
-            title.putClientProperty("html.disable", true);
-            summary.putClientProperty("html.disable", true);
-            summary.setFont(summary.getFont().deriveFont(12f));
-            JPanel caption = new JPanel(new BorderLayout());
-            caption.setOpaque(false);
-            caption.add(title, BorderLayout.NORTH);
-            caption.add(summary, BorderLayout.CENTER);
-            add(arrow, BorderLayout.WEST);
-            add(caption, BorderLayout.CENTER);
-            addItemListener(event -> arrow.setIcon(isSelected() ? ChevronIcon.OPEN : ChevronIcon.CLOSED));
-        }
-
-        private void setCaption(String name, String detail)
-        {
-            if (!name.equals(title.getText()) || !detail.equals(summary.getText()))
-            {
-                title.setText(name);
-                summary.setText(detail);
-                summary.setVisible(!detail.isBlank());
-                getAccessibleContext().setAccessibleName(detail.isBlank() ? name : name + ", " + detail);
-            }
-        }
-
-        @Override
-        protected void paintComponent(Graphics graphics)
-        {
-            if (getModel().isRollover())
-            {
-                graphics.setColor(ColorScheme.DARKER_GRAY_HOVER_COLOR);
-                graphics.fillRect(0, 0, getWidth(), getHeight());
-            }
-            super.paintComponent(graphics);
-            paintKeyboardFocus(this, graphics);
-        }
-    }
-
-    private enum ChevronIcon implements Icon
-    {
-        CLOSED(new int[]{3, 7, 3}, new int[]{3, 6, 9}, ColorScheme.LIGHT_GRAY_COLOR),
-        OPEN(new int[]{2, 5, 8}, new int[]{4, 8, 4}, ColorScheme.BRAND_ORANGE);
-
-        private static final int SIZE = 12;
-        private static final BasicStroke STROKE = new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-        private final int[] pointsX;
-        private final int[] pointsY;
-        private final Color color;
-
-        ChevronIcon(int[] pointsX, int[] pointsY, Color color)
-        {
-            this.pointsX = pointsX;
-            this.pointsY = pointsY;
-            this.color = color;
-        }
-
-        @Override
-        public void paintIcon(Component component, Graphics graphics, int x, int y)
-        {
-            Graphics2D line = (Graphics2D) graphics.create();
-            line.translate(x, y);
-            line.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            line.setStroke(STROKE);
-            line.setColor(color);
-            line.drawPolyline(pointsX, pointsY, pointsX.length);
-            line.dispose();
-        }
-
-        @Override
-        public int getIconWidth()
-        {
-            return SIZE;
-        }
-
-        @Override
-        public int getIconHeight()
-        {
-            return SIZE;
-        }
-    }
-
-    private static final class SidebarCheckBox extends JCheckBox
-    {
-        private SidebarCheckBox(String name, boolean selected)
-        {
-            super(name, selected);
-            setOpaque(false);
-            setContentAreaFilled(false);
-            setFocusPainted(false);
-            setRolloverEnabled(true);
-            setAlignmentX(Component.LEFT_ALIGNMENT);
-            setHorizontalAlignment(SwingConstants.LEADING);
-            setForeground(ColorScheme.TEXT_COLOR);
-            setFont(FontManager.getDefaultFont().deriveFont(LABEL_SIZE));
-            setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
-            setIconTextGap(7);
-            setIcon(CheckIcon.OFF);
-            setDisabledIcon(CheckIcon.OFF);
-            setSelectedIcon(CheckIcon.ON);
-            setDisabledSelectedIcon(CheckIcon.ON);
-            addFocusListener(REVEAL_ON_FOCUS);
-        }
-
-        @Override
-        public Dimension getMaximumSize()
-        {
-            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-        }
-
-        @Override
-        protected void paintComponent(Graphics graphics)
-        {
-            if (getModel().isRollover() && isEnabled())
-            {
-                graphics.setColor(ColorScheme.DARKER_GRAY_HOVER_COLOR);
-                graphics.fillRect(0, 0, getWidth(), getHeight());
-            }
-            super.paintComponent(graphics);
-            paintKeyboardFocus(this, graphics);
-        }
-    }
-
-    private enum CheckIcon implements Icon
-    {
-        OFF, ON;
-
-        private static final int SIZE = 18;
-        private static final Color OUTLINE = new Color(0x939393);
-        private static final Color DISABLED_CHECK = new Color(0x777777);
-        private static final BasicStroke STROKE = new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-        private static final int[] TICK_X = {4, 7, 13};
-        private static final int[] TICK_Y = {9, 12, 6};
-
-        @Override
-        public void paintIcon(Component component, Graphics graphics, int x, int y)
-        {
-            Graphics2D check = (Graphics2D) graphics.create();
-            check.translate(x, y);
-            check.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            if (this == ON)
-            {
-                check.setColor(component.isEnabled() ? ColorScheme.BRAND_ORANGE : DISABLED_CHECK);
-                check.fillRoundRect(1, 1, 16, 16, 4, 4);
-                check.setColor(ColorScheme.DARKER_GRAY_COLOR);
-                check.setStroke(STROKE);
-                check.drawPolyline(TICK_X, TICK_Y, TICK_X.length);
-            }
-            else
-            {
-                check.setColor(component.isEnabled() ? OUTLINE : DIVIDER_COLOR);
-                check.drawRoundRect(1, 1, 15, 15, 4, 4);
-            }
-            check.dispose();
-        }
-
-        @Override
-        public int getIconWidth()
-        {
-            return SIZE;
-        }
-
-        @Override
-        public int getIconHeight()
-        {
-            return SIZE;
         }
     }
 
@@ -1089,162 +987,18 @@ final class HouseUpgradesPanel extends PluginPanel
         private TargetChoice(ShoppingList.Option option, boolean repeatedTitle)
         {
             rowId = option.targetRowId;
-            title = repeatedTitle ? "Lv. " + option.requiredConstruction + " · " + option.title : option.title;
+            title = title(option, repeatedTitle);
+        }
+
+        private static String title(ShoppingList.Option option, boolean repeatedTitle)
+        {
+            return repeatedTitle ? "Lv. " + option.requiredConstruction + " · " + option.title : option.title;
         }
 
         @Override
         public String toString()
         {
             return title;
-        }
-    }
-
-    private static final class KeyboardTab extends MaterialTab
-    {
-        private static final Border ACTIVE_BORDER = tabBorder(ColorScheme.BRAND_ORANGE);
-        private static final Border INACTIVE_BORDER = tabBorder(DIVIDER_COLOR);
-        private final MaterialTabGroup tabs;
-
-        private KeyboardTab(String name, MaterialTabGroup tabs, JComponent content)
-        {
-            super(name, tabs, content);
-            this.tabs = tabs;
-            setFont(FontManager.getDefaultBoldFont().deriveFont(LABEL_SIZE));
-            setHorizontalAlignment(SwingConstants.CENTER);
-            setFocusable(true);
-            addFocusListener(new FocusAdapter()
-            {
-                @Override
-                public void focusGained(FocusEvent event)
-                {
-                    repaint();
-                }
-
-                @Override
-                public void focusLost(FocusEvent event)
-                {
-                    repaint();
-                }
-            });
-            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "selectTab");
-            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), "selectTab");
-            getActionMap().put("selectTab", new AbstractAction()
-            {
-                @Override
-                public void actionPerformed(ActionEvent event)
-                {
-                    tabs.select(KeyboardTab.this);
-                }
-            });
-        }
-
-        @Override
-        public void setForeground(Color color)
-        {
-            super.setForeground(Color.GRAY.equals(color) ? ColorScheme.LIGHT_GRAY_COLOR : color);
-        }
-
-        @Override
-        public boolean select()
-        {
-            boolean wasSelected = isSelected();
-            boolean selected = super.select();
-            if (selected)
-            {
-                setBorder(ACTIVE_BORDER);
-            }
-            if (selected && !wasSelected && accessibleContext != null)
-            {
-                accessibleContext.firePropertyChange(AccessibleContext.ACCESSIBLE_STATE_PROPERTY, null,
-                    AccessibleState.SELECTED);
-            }
-            return selected;
-        }
-
-        @Override
-        public void unselect()
-        {
-            boolean wasSelected = isSelected();
-            super.unselect();
-            setBorder(INACTIVE_BORDER);
-            if (wasSelected && accessibleContext != null)
-            {
-                accessibleContext.firePropertyChange(AccessibleContext.ACCESSIBLE_STATE_PROPERTY, AccessibleState.SELECTED,
-                    null);
-            }
-        }
-
-        private static Border tabBorder(Color line)
-        {
-            return BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, line),
-                BorderFactory.createEmptyBorder(6, 3, 6, 3));
-        }
-
-        @Override
-        public AccessibleContext getAccessibleContext()
-        {
-            if (accessibleContext == null)
-            {
-                accessibleContext = new AccessibleTab();
-            }
-            return accessibleContext;
-        }
-
-        @Override
-        protected void paintComponent(Graphics graphics)
-        {
-            super.paintComponent(graphics);
-            paintKeyboardFocus(this, graphics);
-        }
-
-        private final class AccessibleTab extends AccessibleJLabel implements AccessibleAction
-        {
-            @Override
-            public AccessibleRole getAccessibleRole()
-            {
-                return AccessibleRole.PAGE_TAB;
-            }
-
-            @Override
-            public AccessibleStateSet getAccessibleStateSet()
-            {
-                AccessibleStateSet states = super.getAccessibleStateSet();
-                states.add(AccessibleState.SELECTABLE);
-                if (isSelected())
-                {
-                    states.add(AccessibleState.SELECTED);
-                }
-                return states;
-            }
-
-            @Override
-            public AccessibleAction getAccessibleAction()
-            {
-                return this;
-            }
-
-            @Override
-            public int getAccessibleActionCount()
-            {
-                return 1;
-            }
-
-            @Override
-            public String getAccessibleActionDescription(int index)
-            {
-                return index == 0 ? AccessibleAction.CLICK : null;
-            }
-
-            @Override
-            public boolean doAccessibleAction(int index)
-            {
-                if (index != 0)
-                {
-                    return false;
-                }
-                SwingUtilities.invokeLater(() -> tabs.select(KeyboardTab.this));
-                return true;
-            }
         }
     }
 

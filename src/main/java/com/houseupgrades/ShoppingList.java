@@ -51,6 +51,12 @@ final class ShoppingList
     Snapshot update(long sceneGeneration, boolean live, List<Placement> nextPlacements,
         IntFunction<String> itemName)
     {
+        return update(sceneGeneration, live, nextPlacements, itemName, null);
+    }
+
+    Snapshot update(long sceneGeneration, boolean live, List<Placement> nextPlacements,
+        IntFunction<String> itemName, Map<Integer, Long> counts)
+    {
         // Leave the last scan available during a trip to gather supplies.
         List<Placement> sorted = live || !nextPlacements.isEmpty()
             ? nextPlacements.stream().sorted(PLACEMENT_ORDER).collect(Collectors.toList())
@@ -59,15 +65,17 @@ final class ShoppingList
         long nextGeneration = live ? sceneGeneration : generation;
         if (!changed && active == live && generation == nextGeneration)
         {
-            return snapshot;
+            return counts == null ? snapshot : updateInventory(counts);
         }
 
+        Map<Integer, Long> nextInventory = counts == null ? inventory : Map.copyOf(counts);
         if (changed)
         {
             List<Placement> next = List.copyOf(sorted);
             refreshPreviews(next, itemName);
             placements = next;
         }
+        inventory = nextInventory;
         active = live;
         generation = nextGeneration;
         return buildSnapshot();
@@ -113,7 +121,7 @@ final class ShoppingList
             }
             if (slot.options == null || !Collections.disjoint(slot.ingredients, renamed))
             {
-                slot.loadOptions(nextNames, inventory);
+                slot.loadOptions(nextNames);
             }
             selected.computeIfPresent(placement.id, (id, selection) ->
                 selection.advanceTo(placement, slot.options));
@@ -130,32 +138,21 @@ final class ShoppingList
         }
 
         Map<Integer, Long> previousCounts = inventory;
+        // Keep the full inventory for recipes that are currently filtered out.
         inventory = Map.copyOf(counts);
-        Set<Integer> changedIngredients = null;
-        for (int itemId : itemNames.keySet())
+        for (Integer itemId : itemNames.keySet())
         {
-            if (!Objects.equals(previousCounts.get(itemId), inventory.get(itemId)))
+            Long previous = previousCounts.get(itemId);
+            Long next = inventory.get(itemId);
+            long before = previous == null ? 0L : previous;
+            long after = next == null ? 0L : next;
+            if (before != after)
             {
-                if (changedIngredients == null)
-                {
-                    changedIngredients = new HashSet<>();
-                }
-                changedIngredients.add(itemId);
+                snapshot = new Snapshot(active, snapshot.placements, snapshot.totals, snapshot.rooms, inventory);
+                break;
             }
         }
-        if (changedIngredients == null)
-        {
-            return snapshot;
-        }
-        boolean changed = false;
-        for (PlannedSlot slot : slots.values())
-        {
-            if (!Collections.disjoint(slot.ingredients, changedIngredients))
-            {
-                changed |= slot.refreshInventory(inventory);
-            }
-        }
-        return changed ? buildSnapshot() : snapshot;
+        return snapshot;
     }
 
     Snapshot select(String placementId, Integer targetRowId)
@@ -269,10 +266,10 @@ final class ShoppingList
             roomEntries.computeIfAbsent(placement.room.id, ignored -> new ArrayList<>()).add(entry);
         }
         List<Material> sortedTotals = new ArrayList<>(totals.size());
-        totals.forEach((id, quantity) -> sortedTotals.add(new Material(id, itemNames.get(id), quantity,
-            inventory.getOrDefault(id, 0L))));
+        totals.forEach((id, quantity) -> sortedTotals.add(new Material(id, itemNames.get(id), quantity)));
         sortedTotals.sort(MATERIAL_ORDER);
-        snapshot = new Snapshot(active, entries, sortedTotals, groupRooms(rooms, roomEntries));
+        snapshot = new Snapshot(active, List.copyOf(entries), List.copyOf(sortedTotals),
+            List.copyOf(groupRooms(rooms, roomEntries)), inventory);
         return snapshot;
     }
 
@@ -391,44 +388,19 @@ final class ShoppingList
             ingredients = Set.copyOf(ids);
         }
 
-        private void loadOptions(Map<Integer, String> names, Map<Integer, Long> inventory)
+        private void loadOptions(Map<Integer, String> names)
         {
             List<Option> result = new ArrayList<>(placement.options.size());
             for (UpgradeOption upgrade : placement.options)
             {
                 List<Material> materials = new ArrayList<>(upgrade.materials.size());
                 upgrade.materials.forEach((itemId, quantity) -> materials.add(new Material(itemId,
-                    names.get(itemId), quantity, inventory.getOrDefault(itemId, 0L))));
+                    names.get(itemId), quantity)));
                 materials.sort(MATERIAL_ORDER);
                 result.add(new Option(upgrade, materials));
             }
             result.sort(TARGET_ORDER);
             options = List.copyOf(result);
-        }
-
-        private boolean refreshInventory(Map<Integer, Long> inventory)
-        {
-            List<Option> updated = null;
-            for (int i = 0; i < options.size(); i++)
-            {
-                Option previous = options.get(i);
-                Option refreshed = previous.withInventory(inventory);
-                if (refreshed == previous)
-                {
-                    continue;
-                }
-                if (updated == null)
-                {
-                    updated = new ArrayList<>(options);
-                }
-                updated.set(i, refreshed);
-            }
-            if (updated == null)
-            {
-                return false;
-            }
-            options = List.copyOf(updated);
-            return true;
         }
 
         private Entry entry(long generation, Integer selectedTargetRowId)
@@ -503,19 +475,22 @@ final class ShoppingList
 
     static final class Snapshot
     {
-        static final Snapshot EMPTY = new Snapshot(false, List.of(), List.of(), List.of());
+        static final Snapshot EMPTY = new Snapshot(false, List.of(), List.of(), List.of(), Map.of());
 
         final boolean active;
         final List<Entry> placements;
         final List<Material> totals;
         final List<RoomGroup> rooms;
+        final Map<Integer, Long> inventory;
 
-        private Snapshot(boolean active, List<Entry> placements, List<Material> totals, List<RoomGroup> rooms)
+        private Snapshot(boolean active, List<Entry> placements, List<Material> totals, List<RoomGroup> rooms,
+            Map<Integer, Long> inventory)
         {
             this.active = active;
-            this.placements = List.copyOf(placements);
-            this.totals = List.copyOf(totals);
-            this.rooms = List.copyOf(rooms);
+            this.placements = placements;
+            this.totals = totals;
+            this.rooms = rooms;
+            this.inventory = inventory;
         }
     }
 
@@ -588,11 +563,9 @@ final class ShoppingList
         final boolean empty;
         final List<UpgradeOption.Step> steps;
         final List<Material> materials;
-        private final UpgradeOption upgrade;
 
         private Option(UpgradeOption upgrade, List<Material> materials)
         {
-            this.upgrade = upgrade;
             targetRowId = upgrade.targetRowId;
             requiredConstruction = upgrade.requiredConstruction;
             secondarySkillLevel = upgrade.secondarySkillLevel;
@@ -603,26 +576,6 @@ final class ShoppingList
             empty = upgrade.empty;
             steps = upgrade.steps;
             this.materials = List.copyOf(materials);
-        }
-
-        private Option withInventory(Map<Integer, Long> counts)
-        {
-            List<Material> updated = null;
-            for (int i = 0; i < materials.size(); i++)
-            {
-                Material material = materials.get(i);
-                long quantity = counts.getOrDefault(material.itemId, 0L);
-                if (material.inventoryQuantity == quantity)
-                {
-                    continue;
-                }
-                if (updated == null)
-                {
-                    updated = new ArrayList<>(materials);
-                }
-                updated.set(i, new Material(material.itemId, material.name, material.quantity, quantity));
-            }
-            return updated == null ? this : new Option(upgrade, updated);
         }
 
         @Override
@@ -653,19 +606,12 @@ final class ShoppingList
         final int itemId;
         final String name;
         final long quantity;
-        final long inventoryQuantity;
 
-        private Material(int itemId, String name, long quantity, long inventoryQuantity)
+        private Material(int itemId, String name, long quantity)
         {
             this.itemId = itemId;
             this.name = name;
             this.quantity = quantity;
-            this.inventoryQuantity = inventoryQuantity;
-        }
-
-        boolean hasEnough()
-        {
-            return inventoryQuantity >= quantity;
         }
 
         @Override
@@ -676,14 +622,13 @@ final class ShoppingList
                 return false;
             }
             Material other = (Material) object;
-            return itemId == other.itemId && quantity == other.quantity
-                && inventoryQuantity == other.inventoryQuantity && name.equals(other.name);
+            return itemId == other.itemId && quantity == other.quantity && name.equals(other.name);
         }
 
         @Override
         public int hashCode()
         {
-            return Objects.hash(itemId, name, quantity, inventoryQuantity);
+            return Objects.hash(itemId, name, quantity);
         }
     }
 

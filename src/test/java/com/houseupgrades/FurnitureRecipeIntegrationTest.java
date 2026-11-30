@@ -27,6 +27,7 @@ import org.junit.Test;
 
 public class FurnitureRecipeIntegrationTest
 {
+    private static JsonObject pinnedRows;
     private static FurnitureCatalog catalog;
     private static UpgradeEngine engine;
 
@@ -34,15 +35,14 @@ public class FurnitureRecipeIntegrationTest
     public static void readPinnedRecipes() throws Exception
     {
         // The catalog generator captures these DB rows from the same Jagex cache as the shipped mappings.
-        JsonObject rows;
         try (InputStreamReader reader = new InputStreamReader(Objects.requireNonNull(
             FurnitureRecipeIntegrationTest.class.getResourceAsStream("/poh-recipe-fixture.json")),
             StandardCharsets.UTF_8))
         {
-            rows = new JsonParser().parse(reader).getAsJsonObject();
+            pinnedRows = new JsonParser().parse(reader).getAsJsonObject();
         }
         catalog = FurnitureCatalog.load();
-        engine = catalog.readRecipes(cacheClient(rows));
+        engine = catalog.readRecipes(cacheClient(pinnedRows));
     }
 
     @Test
@@ -60,6 +60,26 @@ public class FurnitureRecipeIntegrationTest
         assertEquals(Set.of(display), targets(sawOptions));
         assertEquals(Map.of(ItemID.PLANK_MAHOGANY, 10, ItemID.MOLTEN_GLASS, 5, ItemID.STEEL_BAR, 4),
             sawOptions.get(0).materials);
+    }
+
+    @Test
+    public void scalarRecipeColumnsValidateEveryValueBeforeUsingTheFirst()
+    {
+        int display = Furniture.Row.POH_ACHIEVEMENTGALLERY_BOSSLAIR_BLANK;
+        JsonObject rows = pinnedRows.deepCopy();
+        JsonObject recipe = rows.getAsJsonArray(Integer.toString(display)).get(1).getAsJsonObject();
+        String column = Integer.toString(Furniture.COL_HIDDEN_IN_BUILD_MENU);
+        FurnitureCatalog.Placement lair = placement(ObjectID.POH_ACHIEVEMENT_HOTSPOT_LAIR);
+
+        recipe.add(column, new JsonParser().parse("[[0], [null]]"));
+        UpgradeEngine valid = catalog.readRecipes(cacheClient(rows));
+        assertEquals(Set.of(display), targets(valid.options(lair, 99, skill -> 99, false, 0, false, Set.of(), false)));
+
+        recipe.add(column, new JsonParser().parse("[[0], [\"invalid\"]]"));
+        UpgradeEngine malformed = catalog.readRecipes(cacheClient(rows));
+        assertTrue(malformed.options(lair, 99, skill -> 99, false, 0, false, Set.of(), false).isEmpty());
+        FurnitureCatalog.Placement habitat = placement(ObjectID.POH_MENAGERIE_HABITAT_FEATURE);
+        assertFalse(malformed.options(habitat, 99, skill -> 99, false, 0, false, Set.of(), false).isEmpty());
     }
 
     @Test
@@ -178,7 +198,10 @@ public class FurnitureRecipeIntegrationTest
                     for (int i = 0; i < column.length; i++)
                     {
                         JsonElement field = entries.get(i).getAsJsonArray().get(tupleIndex);
-                        column[i] = field.getAsJsonPrimitive().isString() ? field.getAsString() : field.getAsInt();
+                        if (!field.isJsonNull())
+                        {
+                            column[i] = field.getAsJsonPrimitive().isString() ? field.getAsString() : field.getAsInt();
+                        }
                     }
                     return column;
                 }

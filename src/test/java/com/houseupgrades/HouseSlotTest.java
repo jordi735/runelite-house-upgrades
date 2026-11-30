@@ -31,6 +31,7 @@ import net.runelite.api.WorldType;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.events.ScriptPreFired;
@@ -42,11 +43,13 @@ import net.runelite.api.gameval.DBTableID.Furniture;
 import net.runelite.api.gameval.DBTableID.PohHotspot;
 import net.runelite.api.gameval.DBTableID.PohRoom;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.ObjectID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.util.ColorUtil;
 import org.junit.Test;
@@ -56,6 +59,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class HouseSlotTest
@@ -496,11 +500,7 @@ public class HouseSlotTest
         RuntimeFixture fixture = new RuntimeFixture();
         fixture.addMixedFurniture();
         fixture.tick();
-        ShoppingList.Entry installed = fixture.installedChair();
-        var select = HouseUpgradesPlugin.class.getDeclaredMethod("selectShoppingTarget",
-            String.class, Integer.class, long.class);
-        select.setAccessible(true);
-        select.invoke(fixture.plugin, installed.id, 5519, 1L);
+        fixture.queueSelection(5519);
         fixture.runClientTasks();
         List<ShoppingList.Material> original = fixture.plan().totals;
         assertFalse(original.isEmpty());
@@ -514,27 +514,186 @@ public class HouseSlotTest
     }
 
     @Test
+    public void aSettingsBurstUpdatesTheLatestFiltersOnceAndSkipsUnchangedOptions() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        fixture.addMixedFurniture();
+        fixture.tick();
+        assertEquals(1, fixture.constructionReads);
+
+        SwingUtilities.invokeAndWait(() ->
+        {
+            for (int mask = 0; mask <= 5; mask++)
+            {
+                fixture.queueFilters(mask);
+            }
+            fixture.plugin.onProfileChanged(new ProfileChanged());
+        });
+        assertEquals(1, fixture.clientTasks.size());
+        fixture.runClientTasks();
+        SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(1, fixture.filterControlReads);
+        assertEquals(2, fixture.constructionReads);
+        assertEquals(1, fixture.installedChair().options.size());
+
+        fixture.changeFilters(5);
+        assertEquals(2, fixture.constructionReads);
+    }
+
+    @Test
+    public void aSettingsChangeDuringTheRefreshSchedulesAFollowUp() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        fixture.addMixedFurniture();
+        fixture.tick();
+
+        fixture.queueFilters(7);
+        fixture.afterReadingUpgradeFilter = () -> fixture.queueFilters(6);
+        fixture.clientTasks.remove().run();
+        assertEquals(1, fixture.clientTasks.size());
+        assertEquals(2, fixture.installedChair().options.size());
+
+        fixture.runClientTasks();
+        assertEquals(1, fixture.installedChair().options.size());
+        assertFalse(fixture.plugin.getHighlights().stream().filter(highlight -> !highlight.empty)
+            .findFirst().orElseThrow().hasUpgrade);
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    @Test
+    public void settingsRefreshKeepsItsQueueOrderWithSidebarAndMenuSelections() throws Exception
+    {
+        for (boolean selectFirst : new boolean[]{true, false})
+        {
+            RuntimeFixture fixture = new RuntimeFixture();
+            fixture.addMixedFurniture();
+            fixture.tick();
+            if (selectFirst)
+            {
+                fixture.queueSelection(5519);
+            }
+            fixture.queueFilters(5);
+            if (!selectFirst)
+            {
+                fixture.queueSelection(5519);
+            }
+
+            fixture.tick();
+            assertEquals(2, fixture.installedChair().options.size());
+            fixture.runClientTasks();
+            assertTrue(fixture.plan().totals.isEmpty());
+            fixture.changeFilters(7);
+            assertEquals(selectFirst ? Integer.valueOf(5519) : null, fixture.installedChair().selectedTargetRowId);
+
+            fixture.queueSelection(null);
+            fixture.runClientTasks();
+            ShoppingList.Entry requested = fixture.installedChair();
+            if (selectFirst)
+            {
+                fixture.setPlanInclusionFromMenu(requested, true);
+                SwingUtilities.invokeAndWait(() -> { });
+            }
+            fixture.queueFilters(4);
+            if (!selectFirst)
+            {
+                fixture.setPlanInclusionFromMenu(requested, true);
+                SwingUtilities.invokeAndWait(() -> { });
+            }
+
+            fixture.runClientTasks();
+            assertTrue(fixture.plan().totals.isEmpty());
+            fixture.changeFilters(7);
+            assertEquals(selectFirst ? Integer.valueOf(5518) : null, fixture.installedChair().selectedTargetRowId);
+        }
+    }
+
+    @Test
+    public void queuedWorkFromAnOldActivationCannotRefreshOrSelectInTheNewActivation() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        fixture.addMixedFurniture();
+        fixture.tick();
+        fixture.queueFilters(5);
+        fixture.queueSelection(5519);
+        fixture.setPlanInclusionFromMenu(fixture.installedChair(), true);
+        SwingUtilities.invokeAndWait(() -> { });
+
+        fixture.replaceActivation();
+        fixture.runClientTasks();
+        assertSame(ShoppingList.Snapshot.EMPTY, fixture.plan());
+        assertTrue(fixture.plugin.getHighlights().isEmpty());
+        assertEquals(1, fixture.constructionReads);
+
+        // A tick can initialize the new owner before its queued startup refresh.
+        fixture.loaded.set(null);
+        fixture.tick();
+        assertSame(fixture.activation(), RuntimeFixture.pluginField("clientActivation").get(fixture.plugin));
+        assertTrue(fixture.plan().placements.isEmpty());
+
+        fixture.queueFilters(7);
+        assertEquals(1, fixture.clientTasks.size());
+        fixture.runClientTasks();
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    @Test
+    public void anInterruptedStructuralRefreshRetriesThePendingInventoryUpdate() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        fixture.tick();
+        assertEquals(1, fixture.inventoryReads);
+
+        fixture.plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, null));
+        fixture.varbit(RuntimeFixture.TRANSFORM_VARBIT);
+        fixture.failObjectLookup = true;
+        assertThrows(IllegalStateException.class, fixture::tick);
+        assertEquals(2, fixture.inventoryReads);
+
+        fixture.failObjectLookup = false;
+        fixture.tick();
+        assertEquals(3, fixture.inventoryReads);
+        assertEquals(1, fixture.plugin.getHighlights().size());
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    @Test
+    public void anInterruptedInventoryReadDoesNotLoseAQueuedSettingsChange() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        fixture.addMixedFurniture();
+        fixture.tick();
+        assertEquals(2, fixture.installedChair().options.size());
+
+        fixture.plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, null));
+        fixture.queueFilters(5);
+        fixture.failInventoryRead = true;
+        assertThrows(IllegalStateException.class, fixture::runClientTasks);
+
+        fixture.failInventoryRead = false;
+        fixture.tick();
+        assertEquals(1, fixture.installedChair().options.size());
+        assertEquals(3, fixture.inventoryReads);
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    @Test
     public void inGamePlanningAddsAndRemovesMaterialsAndRejectsAQueuedActionAfterSceneChange() throws Exception
     {
         RuntimeFixture fixture = new RuntimeFixture();
         fixture.addMixedFurniture();
         fixture.tick();
-        var include = HouseUpgradesPlugin.class.getDeclaredMethod("setPlanInclusionFromMenu",
-            ShoppingList.Entry.class, boolean.class);
-        include.setAccessible(true);
-
-        include.invoke(fixture.plugin, fixture.installedChair(), true);
+        fixture.setPlanInclusionFromMenu(fixture.installedChair(), true);
         SwingUtilities.invokeAndWait(() -> { });
         fixture.runClientTasks();
         assertEquals(Integer.valueOf(5518), fixture.installedChair().selectedTargetRowId);
         assertFalse(fixture.plan().totals.isEmpty());
 
-        include.invoke(fixture.plugin, fixture.installedChair(), false);
+        fixture.setPlanInclusionFromMenu(fixture.installedChair(), false);
         SwingUtilities.invokeAndWait(() -> { });
         fixture.runClientTasks();
         assertTrue(fixture.plan().totals.isEmpty());
 
-        include.invoke(fixture.plugin, fixture.installedChair(), true);
+        fixture.setPlanInclusionFromMenu(fixture.installedChair(), true);
         SwingUtilities.invokeAndWait(() -> { });
         fixture.loaded.set(new TestScene(0, 1, 1).view);
         ShoppingList.Snapshot before = fixture.plan();
@@ -772,11 +931,16 @@ public class HouseSlotTest
         private final Queue<Runnable> clientTasks = new ConcurrentLinkedQueue<>();
         private int objectLookups;
         private int constructionReads;
+        private int inventoryReads;
+        private boolean failInventoryRead;
+        private boolean failObjectLookup;
         private EnumSet<WorldType> worldType = EnumSet.noneOf(WorldType.class);
         private int construction = 20;
         private int crafting = 19;
         private int stewBoost;
         private int displayFilters = 7;
+        private int filterControlReads;
+        private Runnable afterReadingUpgradeFilter;
         private int installedObject = 6752;
         private Widget viewerMap;
 
@@ -797,10 +961,21 @@ public class HouseSlotTest
                         return construction;
                     case "getBoostedSkillLevel":
                         return crafting;
+                    case "getItemContainer":
+                        inventoryReads++;
+                        if (failInventoryRead)
+                        {
+                            throw new IllegalStateException("Inventory read failed");
+                        }
+                        return null;
                     case "getWidget":
                         return args.length == 1 && Integer.valueOf(InterfaceID.PohViewer.MAP).equals(args[0])
                             ? viewerMap : null;
                     case "getObjectDefinition":
+                        if (failObjectLookup)
+                        {
+                            throw new IllegalStateException("Object lookup failed");
+                        }
                         objectLookups++;
                         if (Integer.valueOf(CHAIR_SPACE).equals(args[0]))
                         {
@@ -822,7 +997,8 @@ public class HouseSlotTest
                 }
             });
             pluginField("houseScene").set(plugin, new HouseScene(client));
-            pluginField("catalog").set(plugin, FurnitureCatalog.load());
+            replaceActivation();
+            pluginField("clientActivation").set(plugin, activation());
             pluginField("config").set(plugin, new HouseUpgradesConfig()
             {
                 @Override
@@ -834,7 +1010,18 @@ public class HouseSlotTest
                 @Override
                 public boolean showUpgrades()
                 {
-                    return (displayFilters & 1) != 0;
+                    boolean enabled = (displayFilters & 1) != 0;
+                    if (SwingUtilities.isEventDispatchThread())
+                    {
+                        filterControlReads++;
+                    }
+                    else if (afterReadingUpgradeFilter != null)
+                    {
+                        Runnable work = afterReadingUpgradeFilter;
+                        afterReadingUpgradeFilter = null;
+                        work.run();
+                    }
+                    return enabled;
                 }
 
                 @Override
@@ -884,12 +1071,35 @@ public class HouseSlotTest
 
         private void changeFilters(int next) throws Exception
         {
+            queueFilters(next);
+            runClientTasks();
+            SwingUtilities.invokeAndWait(() -> { });
+        }
+
+        private void queueFilters(int next)
+        {
             displayFilters = next;
             ConfigChanged event = new ConfigChanged();
             event.setGroup(HouseUpgradesConfig.GROUP);
+            event.setKey(HouseUpgradesConfig.SHOW_UPGRADES);
             plugin.onConfigChanged(event);
-            runClientTasks();
-            SwingUtilities.invokeAndWait(() -> { });
+        }
+
+        private void queueSelection(Integer target) throws ReflectiveOperationException
+        {
+            var select = HouseUpgradesPlugin.class.getDeclaredMethod("selectShoppingTarget",
+                String.class, Integer.class, long.class);
+            select.setAccessible(true);
+            select.invoke(plugin, installedChair().id, target, 1L);
+        }
+
+        private void setPlanInclusionFromMenu(ShoppingList.Entry entry, boolean include) throws ReflectiveOperationException
+        {
+            Object owner = activation();
+            var method = HouseUpgradesPlugin.class.getDeclaredMethod("setPlanInclusionFromMenu", owner.getClass(),
+                ShoppingList.Entry.class, boolean.class);
+            method.setAccessible(true);
+            method.invoke(plugin, owner, entry, include);
         }
 
         private ShoppingList.Entry installedChair() throws ReflectiveOperationException
@@ -942,10 +1152,26 @@ public class HouseSlotTest
 
         private ShoppingList.Snapshot plan() throws ReflectiveOperationException
         {
-            Object publication = pluginField("publishedPlan").get(plugin);
+            Object owner = activation();
+            Field plan = owner.getClass().getDeclaredField("publishedPlan");
+            plan.setAccessible(true);
+            Object publication = plan.get(owner);
             Field snapshot = publication.getClass().getDeclaredField("snapshot");
             snapshot.setAccessible(true);
             return (ShoppingList.Snapshot) snapshot.get(publication);
+        }
+
+        private Object activation() throws ReflectiveOperationException
+        {
+            return pluginField("activation").get(plugin);
+        }
+
+        private void replaceActivation() throws ReflectiveOperationException
+        {
+            Field field = pluginField("activation");
+            var constructor = field.getType().getDeclaredConstructor(FurnitureCatalog.class);
+            constructor.setAccessible(true);
+            field.set(plugin, constructor.newInstance(FurnitureCatalog.load()));
         }
 
         private static Field pluginField(String fieldName) throws NoSuchFieldException

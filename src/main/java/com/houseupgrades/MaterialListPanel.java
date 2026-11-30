@@ -1,7 +1,7 @@
 package com.houseupgrades;
 
+import static com.houseupgrades.SidebarText.escapeHtml;
 import static com.houseupgrades.SidebarText.label;
-import static com.houseupgrades.SidebarText.setWrappedText;
 
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -14,10 +14,8 @@ import java.awt.RenderingHints;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.IntFunction;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -25,6 +23,8 @@ import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.text.View;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
@@ -41,6 +41,7 @@ final class MaterialListPanel extends JPanel
     private final NumberFormat quantities = NumberFormat.getIntegerInstance();
     private final List<MaterialRow> rows = new ArrayList<>();
     private List<ShoppingList.Material> materials = List.of();
+    private Map<Integer, Long> inventory = Map.of();
     private int layoutWidth;
 
     MaterialListPanel(IntFunction<AsyncBufferedImage> itemImages, int textWidth, boolean aggregate)
@@ -53,64 +54,75 @@ final class MaterialListPanel extends JPanel
         setAlignmentX(Component.LEFT_ALIGNMENT);
     }
 
-    void update(List<ShoppingList.Material> next)
+    void updateRequirements(List<ShoppingList.Material> next)
+    {
+        update(next, inventory);
+    }
+
+    void update(List<ShoppingList.Material> next, Map<Integer, Long> stock)
     {
         if (materials.equals(next))
         {
+            updateInventory(stock);
             return;
         }
-        if (sameRequirements(next))
+        if (sameRows(next))
         {
             for (int i = 0; i < next.size(); i++)
             {
                 ShoppingList.Material material = next.get(i);
-                if (materials.get(i).inventoryQuantity != material.inventoryQuantity)
-                {
-                    rows.get(i).updateStock(material);
-                }
+                rows.get(i).update(material.quantity, stock.getOrDefault(material.itemId, 0L));
             }
         }
         else
         {
-            reconcileRows(next);
+            reconcileRows(next, stock);
         }
         materials = List.copyOf(next);
+        inventory = stock;
     }
 
-    private void reconcileRows(List<ShoppingList.Material> next)
+    void updateInventory(Map<Integer, Long> stock)
     {
-        Map<Integer, Integer> previousIndices = new HashMap<>();
-        for (int i = 0; i < materials.size(); i++)
+        if (inventory == stock)
         {
-            previousIndices.put(materials.get(i).itemId, i);
+            return;
+        }
+        for (MaterialRow row : rows)
+        {
+            row.update(row.required, stock.getOrDefault(row.itemId, 0L));
+        }
+        inventory = stock;
+    }
+
+    private void reconcileRows(List<ShoppingList.Material> next, Map<Integer, Long> stock)
+    {
+        Map<Integer, MaterialRow> previous = new HashMap<>();
+        for (MaterialRow row : rows)
+        {
+            previous.put(row.itemId, row);
         }
 
         List<MaterialRow> updated = new ArrayList<>(next.size());
         for (ShoppingList.Material material : next)
         {
-            Integer previousIndex = previousIndices.remove(material.itemId);
-            if (previousIndex != null && sameRequirement(materials.get(previousIndex), material))
+            MaterialRow row = previous.get(material.itemId);
+            long available = stock.getOrDefault(material.itemId, 0L);
+            if (row != null && row.materialName.equals(material.name))
             {
-                MaterialRow row = rows.get(previousIndex);
-                if (materials.get(previousIndex).inventoryQuantity != material.inventoryQuantity)
-                {
-                    row.updateStock(material);
-                }
+                previous.remove(material.itemId);
+                row.update(material.quantity, available);
                 updated.add(row);
             }
             else
             {
-                updated.add(new MaterialRow(material));
+                updated.add(new MaterialRow(material, available));
             }
         }
 
-        Set<MaterialRow> retained = new HashSet<>(updated);
-        for (MaterialRow row : rows)
+        for (MaterialRow row : previous.values())
         {
-            if (!retained.contains(row))
-            {
-                remove(row);
-            }
+            remove(row);
         }
         for (int i = 0; i < updated.size(); i++)
         {
@@ -130,7 +142,7 @@ final class MaterialListPanel extends JPanel
         repaint();
     }
 
-    private boolean sameRequirements(List<ShoppingList.Material> next)
+    private boolean sameRows(List<ShoppingList.Material> next)
     {
         if (materials.size() != next.size())
         {
@@ -138,17 +150,14 @@ final class MaterialListPanel extends JPanel
         }
         for (int i = 0; i < next.size(); i++)
         {
-            if (!sameRequirement(materials.get(i), next.get(i)))
+            ShoppingList.Material before = materials.get(i);
+            ShoppingList.Material after = next.get(i);
+            if (before.itemId != after.itemId || !before.name.equals(after.name))
             {
                 return false;
             }
         }
         return true;
-    }
-
-    private static boolean sameRequirement(ShoppingList.Material before, ShoppingList.Material after)
-    {
-        return before.itemId == after.itemId && before.quantity == after.quantity && before.name.equals(after.name);
     }
 
     @Override
@@ -192,11 +201,20 @@ final class MaterialListPanel extends JPanel
         private final JLabel status = new JLabel();
         private final JLabel name = label(false, ColorScheme.TEXT_COLOR);
         private final List<JComponent> tooltipTargets;
+        private final int itemId;
         private final String materialName;
-        private final int fixedWidth;
+        private int fixedWidth;
+        private int wrappedWidth;
+        private View wrappedView;
+        private long required;
+        private long available;
 
-        private MaterialRow(ShoppingList.Material material)
+        private MaterialRow(ShoppingList.Material material, long available)
         {
+            itemId = material.itemId;
+            materialName = material.name;
+            required = material.quantity;
+            this.available = available;
             int gap = 6;
             setLayout(new BorderLayout(gap, 0));
             setOpaque(aggregate);
@@ -205,7 +223,7 @@ final class MaterialListPanel extends JPanel
                 BorderFactory.createMatteBorder(0, 0, 1, 0, ColorScheme.DARK_GRAY_HOVER_COLOR),
                 BorderFactory.createEmptyBorder(3, 7, 3, 7)) : BorderFactory.createEmptyBorder(2, 0, 2, 0));
 
-            quantity.setText(quantities.format(material.quantity));
+            quantity.setText(quantities.format(required));
             quantity.setFont(FontManager.getDefaultBoldFont().deriveFont(14f));
             quantity.setHorizontalAlignment(JLabel.RIGHT);
             quantity.setVerticalAlignment(JLabel.CENTER);
@@ -217,31 +235,70 @@ final class MaterialListPanel extends JPanel
             amount.add(quantity, BorderLayout.CENTER);
             amount.add(status, BorderLayout.EAST);
 
-            JLabel sprite = materialSprite(material.itemId);
+            JLabel sprite = materialSprite(itemId);
             name.setVerticalAlignment(JLabel.CENTER);
-            materialName = material.name;
+            name.setText("<html><div>" + escapeHtml(materialName) + "</div></html>");
             fixedWidth = getInsets().left + getInsets().right + 2 * gap + SPRITE_WIDTH + amount.getPreferredSize().width;
             wrapName(layoutWidth > 0 ? layoutWidth : textWidth);
-            name.getAccessibleContext().setAccessibleName(material.name);
-            getAccessibleContext().setAccessibleName(material.name);
+            name.addPropertyChangeListener(BasicHTML.propertyKey,
+                event -> wrapName(layoutWidth > 0 ? layoutWidth : textWidth));
+            name.getAccessibleContext().setAccessibleName(materialName);
+            getAccessibleContext().setAccessibleName(materialName);
             add(sprite, BorderLayout.WEST);
             add(name, BorderLayout.CENTER);
             add(amount, BorderLayout.EAST);
             setAlignmentX(Component.LEFT_ALIGNMENT);
 
             tooltipTargets = List.of(this, amount, name, quantity, status, sprite);
-            updateStock(material);
+            updateStock();
         }
 
         private void wrapName(int width)
         {
-            setWrappedText(name, materialName, Math.max(24, width - fixedWidth));
+            View view = (View) name.getClientProperty(BasicHTML.propertyKey);
+            if (view == null)
+            {
+                return;
+            }
+            // Preserve the minimum width of words the HTML view cannot wrap.
+            int minimum = (int) Math.ceil(view.getMinimumSpan(View.X_AXIS));
+            int availableWidth = Math.max(24, width - fixedWidth);
+            int nextWidth = Math.max(availableWidth, minimum);
+            if (view != wrappedView || nextWidth != wrappedWidth)
+            {
+                view.setSize(nextWidth, Short.MAX_VALUE);
+                wrappedView = view;
+                wrappedWidth = nextWidth;
+                name.revalidate();
+            }
         }
 
-        private void updateStock(ShoppingList.Material material)
+        private void update(long nextRequired, long nextAvailable)
         {
-            String stock = "Have " + quantities.format(material.inventoryQuantity) + " / Need " + quantity.getText();
-            boolean ready = material.hasEnough();
+            if (required == nextRequired && available == nextAvailable)
+            {
+                return;
+            }
+            if (required != nextRequired)
+            {
+                int previousWidth = quantity.getPreferredSize().width;
+                quantity.setText(quantities.format(nextRequired));
+                int difference = quantity.getPreferredSize().width - previousWidth;
+                if (difference != 0)
+                {
+                    fixedWidth += difference;
+                    wrapName(layoutWidth > 0 ? layoutWidth : textWidth);
+                }
+            }
+            required = nextRequired;
+            available = nextAvailable;
+            updateStock();
+        }
+
+        private void updateStock()
+        {
+            String stock = "Have " + quantities.format(available) + " / Need " + quantity.getText();
+            boolean ready = available >= required;
             status.setIcon(ready ? StockIcon.READY : StockIcon.SHORT);
             status.getAccessibleContext().setAccessibleName(ready ? "Enough in inventory" : "Still needed");
             name.getAccessibleContext().setAccessibleDescription(stock);
