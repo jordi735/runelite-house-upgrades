@@ -1,5 +1,7 @@
 package com.houseupgrades;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
@@ -12,6 +14,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class ShoppingListTest
@@ -72,6 +75,80 @@ public class ShoppingListTest
         assertEquals(Map.of(ItemID.CLOTH, 4L, ItemID.LEAGUE_5_RUG, 1L), quantities(deselected.totals));
         assertTrue(shoppingList.select(west.id, null).totals.isEmpty());
         assertTrue(initial.totals.isEmpty());
+    }
+
+    @Test
+    public void selectingALargeRoomAtOnceMatchesIndividualSelections()
+    {
+        List<ShoppingList.Placement> placements = new ArrayList<>();
+        for (int i = 0; i < 64; i++)
+        {
+            placements.add(rug("slot" + i, "Garden", OPULENT_RUG, ECHOES_RUG));
+        }
+        ShoppingList batched = new ShoppingList();
+        ShoppingList individually = new ShoppingList();
+        ShoppingList.Snapshot initial = batched.update(1, true, placements, ITEM_NAME);
+        ShoppingList.Snapshot expected = individually.update(1, true, placements, ITEM_NAME);
+        Map<String, Integer> targets = new LinkedHashMap<>();
+        for (int i = 0; i < initial.placements.size(); i++)
+        {
+            String id = initial.placements.get(i).id;
+            int target = i % 2 == 0 ? OPULENT : ECHOES;
+            targets.put(id, target);
+            expected = individually.select(id, target);
+        }
+
+        ShoppingList.Snapshot selected = batched.selectAll(targets);
+        assertEquals(expected.placements, selected.placements);
+        assertEquals(expected.totals, selected.totals);
+        assertEquals(Map.of(ItemID.CLOTH, 256L, ItemID.GOLD_LEAF, 32L, ItemID.LEAGUE_5_RUG, 32L),
+            quantities(selected.totals));
+        assertSame(selected, batched.selectAll(targets));
+    }
+
+    @Test
+    public void clearingAFilteredRoomPreservesHiddenSelectionsAndRejectsStaleRequests()
+    {
+        ShoppingList shopping = new ShoppingList();
+        ShoppingList.Placement first = rug("first", "Garden", OPULENT_RUG, ECHOES_RUG);
+        ShoppingList.Placement second = rug("second", "Garden", OPULENT_RUG);
+        ShoppingList.Snapshot full = shopping.update(2, true, List.of(first, second), ITEM_NAME);
+        shopping.selectAll(Map.of(full.placements.get(0).id, ECHOES, full.placements.get(1).id, OPULENT));
+
+        ShoppingList.Snapshot filtered = shopping.update(3, true,
+            List.of(rug("first", "Garden", OPULENT_RUG), second), ITEM_NAME);
+        assertEquals(Map.of(ItemID.CLOTH, 4L, ItemID.GOLD_LEAF, 1L), quantities(filtered.totals));
+        Map<String, Integer> stale = new LinkedHashMap<>();
+        stale.put(full.placements.get(0).id, OPULENT);
+        stale.put(full.placements.get(1).id, null);
+        assertSame(filtered, shopping.selectAll(stale));
+
+        Map<String, Integer> clear = new LinkedHashMap<>();
+        clear.put(filtered.placements.get(0).id, null);
+        clear.put(filtered.placements.get(1).id, null);
+        assertTrue(shopping.selectAll(clear).totals.isEmpty());
+
+        ShoppingList.Snapshot restored = shopping.update(3, true, List.of(first, second), ITEM_NAME);
+        assertEquals(Integer.valueOf(ECHOES), restored.placements.get(0).selectedTargetRowId);
+        assertNull(restored.placements.get(1).selectedTargetRowId);
+        assertEquals(Map.of(ItemID.CLOTH, 4L, ItemID.LEAGUE_5_RUG, 1L), quantities(restored.totals));
+    }
+
+    @Test
+    public void aRoomBatchKeepsTargetsAlreadyChosenOnTheClient()
+    {
+        ShoppingList shopping = new ShoppingList();
+        ShoppingList.Snapshot initial = shopping.update(1, true,
+            List.of(rug("first", "Garden", OPULENT_RUG, ECHOES_RUG), rug("second", "Garden", OPULENT_RUG)),
+            ITEM_NAME);
+        String first = initial.placements.get(0).id;
+        String second = initial.placements.get(1).id;
+
+        shopping.select(first, ECHOES);
+        ShoppingList.Snapshot batch = shopping.selectAll(Map.of(first, OPULENT, second, OPULENT));
+        assertEquals(Integer.valueOf(ECHOES), batch.placements.get(0).selectedTargetRowId);
+        assertEquals(Integer.valueOf(OPULENT), batch.placements.get(1).selectedTargetRowId);
+        assertEquals(Integer.valueOf(OPULENT), shopping.select(first, OPULENT).placements.get(0).selectedTargetRowId);
     }
 
     @Test

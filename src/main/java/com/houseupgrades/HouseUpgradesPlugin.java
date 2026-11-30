@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
@@ -111,7 +112,7 @@ public class HouseUpgradesPlugin extends Plugin
     private final ShoppingList shoppingList = new ShoppingList();
     private final HouseViewerSnapshot houseViewer = new HouseViewerSnapshot();
     private final Map<Skill, Integer> evaluatedLevels = new EnumMap<>(Skill.class);
-    private final Map<FurnitureCatalog.Placement, List<UpgradeOption>> evaluatedOptions = new IdentityHashMap<>();
+    private final Map<FurnitureCatalog.Placement, PlacementOptions> evaluatedOptions = new IdentityHashMap<>();
     private Eligibility eligibility;
     private List<ScannedPlacement> lastScan = List.of();
     private Map<String, List<TileObject>> sceneObjects = Map.of();
@@ -144,7 +145,10 @@ public class HouseUpgradesPlugin extends Plugin
         ShoppingList.Snapshot emptyPlan = ShoppingList.Snapshot.EMPTY;
         publishedPlan = new PlanPublication(emptyPlan, 0L);
         panel.setSelectionListener(this::selectShoppingTarget);
+        panel.setBatchSelectionListener(this::selectShoppingTargets);
         panel.setExclusionListener(this::excludeFromSidebar);
+        panel.setFilterListener(this::setDisplayFilter);
+        updateFilterControls();
         panel.update(emptyPlan, 0L);
         navigation = NavigationButton.builder()
             .tooltip("House Upgrades")
@@ -409,17 +413,39 @@ public class HouseUpgradesPlugin extends Plugin
     {
         if (houseScene.isActive())
         {
-            menu.onMenuOpened(event, highlights, this::excludeFromMenu);
+            menu.onMenuOpened(event, highlights, this::excludeFromMenu, this::activePlanEntry,
+                this::setPlanInclusionFromMenu);
         }
     }
 
     private void scheduleRefresh()
     {
+        FurnitureCatalog currentCatalog = catalog;
+        SwingUtilities.invokeLater(() ->
+        {
+            if (currentCatalog != null && catalog == currentCatalog)
+            {
+                updateFilterControls();
+            }
+        });
         clientThread.invokeLater(() ->
         {
             optionsDirty = true;
             refresh();
         });
+    }
+
+    private void setDisplayFilter(String key, boolean enabled)
+    {
+        if (catalog != null)
+        {
+            configManager.setConfiguration(HouseUpgradesConfig.GROUP, key, enabled);
+        }
+    }
+
+    private void updateFilterControls()
+    {
+        panel.updateFilters(config.showUpgrades(), config.showReplacements(), config.showEmptyHotspots());
     }
 
     @Subscribe
@@ -613,6 +639,8 @@ public class HouseUpgradesPlugin extends Plugin
             eligibility = current;
         }
         evaluatedLevels.put(Skill.CONSTRUCTION, current.construction);
+        boolean showUpgrades = config.showUpgrades();
+        boolean showReplacements = config.showReplacements();
         boolean showEmpty = config.showEmptyHotspots();
         Set<String> excludedSlots = SlotExclusions.read(config.excludedSlots());
         ToIntFunction<Skill> otherLevels = skill -> evaluatedLevels.computeIfAbsent(skill, client::getBoostedSkillLevel);
@@ -621,10 +649,16 @@ public class HouseUpgradesPlugin extends Plugin
         for (ScannedPlacement placement : lastScan)
         {
             boolean empty = placement.furniture.rowId == 0;
-            List<UpgradeOption> options = empty && !showEmpty ? List.of()
-                : evaluatedOptions.computeIfAbsent(placement.furniture, furniture ->
-                    engine.options(furniture, current.construction, otherLevels, current.crystalSaw,
-                        current.stewBoost, current.showReplacements, current.excludedMaterials, current.showEventRewards));
+            boolean visible = empty ? showEmpty : showUpgrades || showReplacements;
+            List<UpgradeOption> options = List.of();
+            if (visible)
+            {
+                PlacementOptions eligible = evaluatedOptions.computeIfAbsent(placement.furniture, furniture ->
+                    new PlacementOptions(engine.options(furniture, current.construction, otherLevels,
+                        current.crystalSaw, current.stewBoost, true, current.excludedMaterials, current.showEventRewards)));
+                options = empty || showUpgrades && showReplacements ? eligible.all
+                    : showUpgrades ? eligible.upgrades : eligible.replacements;
+            }
             List<TileObject> objects = sceneObjects.get(placement.id);
             boolean excluded = excludedSlots.contains(placement.slotId)
                 || placement.legacySlotIds.stream().anyMatch(excludedSlots::contains);
@@ -718,7 +752,76 @@ public class HouseUpgradesPlugin extends Plugin
         return itemManager.getItemComposition(itemId).getName();
     }
 
+    private ShoppingList.Entry activePlanEntry(String slotId)
+    {
+        PlanPublication current = publishedPlan;
+        if (slotId != null && current != null && current.snapshot.active)
+        {
+            for (ShoppingList.Entry entry : current.snapshot.placements)
+            {
+                if (slotId.equals(entry.slotId))
+                {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void setPlanInclusionFromMenu(ShoppingList.Entry requested, boolean include)
+    {
+        FurnitureCatalog currentCatalog = catalog;
+        WorldView view = activeViewerWorld();
+        if (currentCatalog == null || view == null)
+        {
+            return;
+        }
+        Scene scene = view.getScene();
+        int plane = view.getPlane();
+        // The sidebar owns previews. The client thread validates and applies the selection.
+        SwingUtilities.invokeLater(() ->
+        {
+            Integer preview = include ? panel.previewTargetFor(requested.id) : null;
+            clientThread.invokeLater(() ->
+            {
+                if (catalog != currentCatalog || activeViewerWorld() != view
+                    || view.getScene() != scene || view.getPlane() != plane)
+                {
+                    return;
+                }
+                if (sceneDirty || scopeDirty || optionsDirty)
+                {
+                    refresh();
+                }
+                ShoppingList.Entry entry = activePlanEntry(requested.slotId);
+                if (entry == null || entry.excluded || !entry.id.equals(requested.id)
+                    || !Objects.equals(entry.selectedTargetRowId, requested.selectedTargetRowId))
+                {
+                    return;
+                }
+                Integer target = null;
+                if (include)
+                {
+                    boolean validPreview = preview != null
+                        && entry.options.stream().anyMatch(option -> option.targetRowId == preview);
+                    target = validPreview ? preview : entry.options.get(0).targetRowId;
+                }
+                publishPlan(currentCatalog, shoppingList.select(entry.id, target));
+            });
+        });
+    }
+
     private void selectShoppingTarget(String placementId, Integer targetRowId, long sequence)
+    {
+        scheduleSelection(sequence, () -> shoppingList.select(placementId, targetRowId));
+    }
+
+    private void selectShoppingTargets(Map<String, Integer> targets, long sequence)
+    {
+        scheduleSelection(sequence, () -> shoppingList.selectAll(targets));
+    }
+
+    private void scheduleSelection(long sequence, Supplier<ShoppingList.Snapshot> apply)
     {
         FurnitureCatalog currentCatalog = catalog;
         if (currentCatalog != null)
@@ -728,7 +831,7 @@ public class HouseUpgradesPlugin extends Plugin
                 if (catalog == currentCatalog)
                 {
                     // A rejected request can leave the same snapshot and still needs an acknowledgement.
-                    publishPlan(currentCatalog, shoppingList.select(placementId, targetRowId), sequence);
+                    publishPlan(currentCatalog, apply.get(), sequence);
                 }
             });
         }
@@ -776,12 +879,31 @@ public class HouseUpgradesPlugin extends Plugin
         return highlights;
     }
 
+    private static final class PlacementOptions
+    {
+        final List<UpgradeOption> all;
+        final List<UpgradeOption> upgrades;
+        final List<UpgradeOption> replacements;
+
+        private PlacementOptions(List<UpgradeOption> all)
+        {
+            this.all = all;
+            // The engine returns direct routes before replacements.
+            int split = all.size();
+            while (split > 0 && all.get(split - 1).replacement)
+            {
+                split--;
+            }
+            upgrades = split == all.size() ? all : split == 0 ? List.of() : List.copyOf(all.subList(0, split));
+            replacements = split == 0 ? all : split == all.size() ? List.of() : List.copyOf(all.subList(split, all.size()));
+        }
+    }
+
     private static final class Eligibility
     {
         final int construction;
         final boolean crystalSaw;
         final int stewBoost;
-        final boolean showReplacements;
         final boolean showEventRewards;
         final Set<Integer> excludedMaterials = new HashSet<>();
 
@@ -790,7 +912,6 @@ public class HouseUpgradesPlugin extends Plugin
             this.construction = construction;
             crystalSaw = config.crystalSaw();
             stewBoost = config.stewBoost();
-            showReplacements = config.showReplacements();
             showEventRewards = config.showEventRewards();
             if (!config.includeGoldLeaf())
             {
@@ -813,7 +934,7 @@ public class HouseUpgradesPlugin extends Plugin
         private boolean matches(Eligibility other)
         {
             return other != null && construction == other.construction && crystalSaw == other.crystalSaw
-                && stewBoost == other.stewBoost && showReplacements == other.showReplacements
+                && stewBoost == other.stewBoost
                 && showEventRewards == other.showEventRewards && excludedMaterials.equals(other.excludedMaterials);
         }
     }

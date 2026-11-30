@@ -160,35 +160,62 @@ final class ShoppingList
 
     Snapshot select(String placementId, Integer targetRowId)
     {
+        return applySelection(generation + "/", placementId, targetRowId, false) ? buildSnapshot() : snapshot;
+    }
+
+    Snapshot selectAll(Map<String, Integer> targets)
+    {
         String prefix = generation + "/";
+        boolean changed = false;
+        for (Map.Entry<String, Integer> target : targets.entrySet())
+        {
+            changed |= applySelection(prefix, target.getKey(), target.getValue(), true);
+        }
+        return changed ? buildSnapshot() : snapshot;
+    }
+
+    private boolean applySelection(String prefix, String placementId, Integer targetRowId, boolean keepIncluded)
+    {
         if (placementId == null || !placementId.startsWith(prefix))
         {
-            return snapshot;
+            return false;
         }
         String id = placementId.substring(prefix.length());
         PlannedSlot slot = slots.get(id);
         if (slot == null)
         {
-            return snapshot;
-        }
-        if (targetRowId == null)
-        {
-            return selected.remove(id) == null ? snapshot : buildSnapshot();
+            return false;
         }
         Selection old = selected.get(id);
-        if (old != null && old.targetRowId == targetRowId)
+        if (targetRowId == null)
         {
-            return snapshot;
+            // The remembered target may be temporarily hidden by the current filters.
+            return old != null && visibleOption(slot, old.targetRowId) != null && selected.remove(id) != null;
         }
+        if (old != null && (old.targetRowId == targetRowId
+            || keepIncluded && visibleOption(slot, old.targetRowId) != null))
+        {
+            return false;
+        }
+        Option option = visibleOption(slot, targetRowId);
+        if (option == null)
+        {
+            return false;
+        }
+        selected.put(id, new Selection(slot.placement, option));
+        return true;
+    }
+
+    private static Option visibleOption(PlannedSlot slot, int rowId)
+    {
         for (Option option : slot.options)
         {
-            if (option.targetRowId == targetRowId)
+            if (option.targetRowId == rowId)
             {
-                selected.put(id, new Selection(slot.placement, option));
-                return buildSnapshot();
+                return option;
             }
         }
-        return snapshot;
+        return null;
     }
 
     void clear()

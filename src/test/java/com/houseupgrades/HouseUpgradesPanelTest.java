@@ -3,16 +3,20 @@ package com.houseupgrades;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.function.Predicate;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JToggleButton;
@@ -132,6 +136,93 @@ public class HouseUpgradesPanelTest
         });
     }
 
+    @Test
+    public void sharedFiltersApplyWithoutWritingBackAndReportUserChanges() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            HouseUpgradesPanel panel = new HouseUpgradesPanel(itemId -> null);
+            List<Map.Entry<String, Boolean>> changes = new ArrayList<>();
+            panel.setFilterListener((key, enabled) -> changes.add(Map.entry(key, enabled)));
+            JCheckBox upgrades = find(panel, JCheckBox.class, control -> "Show upgrades".equals(control.getText()));
+            JCheckBox replacements = find(panel, JCheckBox.class, control -> "Show replacements".equals(control.getText()));
+            JCheckBox empty = find(panel, JCheckBox.class, control -> "Show empty slots".equals(control.getText()));
+            assertNotNull(upgrades);
+            assertNotNull(replacements);
+            assertNotNull(empty);
+
+            panel.updateFilters(false, true, false);
+            assertTrue(changes.isEmpty());
+            assertFalse(upgrades.isSelected());
+            assertTrue(replacements.isSelected());
+            assertFalse(empty.isSelected());
+
+            upgrades.doClick(0);
+            replacements.doClick(0);
+            empty.doClick(0);
+            assertEquals(List.of(Map.entry(HouseUpgradesConfig.SHOW_UPGRADES, true),
+                Map.entry(HouseUpgradesConfig.SHOW_REPLACEMENTS, false),
+                Map.entry(HouseUpgradesConfig.SHOW_EMPTY_SLOTS, true)), changes);
+        });
+    }
+
+    @Test
+    public void roomActionUsesVisibleSlotsAndKeepsChosenTargets() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(false);
+            ShoppingList.Placement chosen = fixture.inRoom("chosen", fixture.placement.room, fixture.placement.options);
+            ShoppingList.Placement unchosen = fixture.inRoom("unchosen", fixture.placement.room, fixture.placement.options);
+            ShoppingList.Placement hidden = fixture.inRoom("hidden", fixture.placement.room, List.of());
+            ShoppingList.Room kitchen = new ShoppingList.Room("kitchen", "Kitchen", 0, 2, 1);
+            ShoppingList.Placement elsewhere = fixture.inRoom("elsewhere", kitchen, fixture.placement.options);
+            fixture.publish(fixture.scan(1, List.of(fixture.placement, chosen, unchosen, hidden, elsewhere)));
+            fixture.publish(fixture.shopping.select("1/chosen", FINE));
+            fixture.publish(fixture.shopping.select("1/elsewhere", ORNATE));
+            fixture.choices.setSelectedIndex(1);
+            assertEquals(Integer.valueOf(FINE), fixture.panel.previewTargetFor("1/slot"));
+            assertNull(fixture.panel.previewTargetFor("1/unchosen"));
+            assertNull(fixture.panel.previewTargetFor("1/hidden"));
+
+            JButton bulk = fixture.bulkButton();
+            assertEquals("Include all", bulk.getText());
+            bulk.doClick(0);
+            assertEquals(List.of(Map.of("1/slot", FINE, "1/unchosen", ORNATE)), fixture.batches);
+            assertEquals("Clear all", bulk.getText());
+            fixture.acknowledgeNext();
+            assertEquals(Integer.valueOf(FINE), fixture.selectedTarget("1/chosen"));
+            assertEquals(Integer.valueOf(ORNATE), fixture.selectedTarget("1/elsewhere"));
+
+            bulk.doClick(0);
+            Map<String, Integer> cleared = fixture.batches.get(1);
+            assertEquals(Set.of("1/slot", "1/chosen", "1/unchosen"), cleared.keySet());
+            assertTrue(cleared.values().stream().allMatch(row -> row == null));
+            assertEquals("Include all", bulk.getText());
+            fixture.acknowledgeNext();
+            assertEquals(Integer.valueOf(ORNATE), fixture.selectedTarget("1/elsewhere"));
+        });
+    }
+
+    @Test
+    public void roomClearStaysPendingWhenEarlierRoomIncludeIsAcknowledged() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(false);
+            JButton bulk = fixture.bulkButton();
+            bulk.doClick(0);
+            assertTrue(fixture.include.isSelected());
+            bulk.doClick(0);
+            assertFalse(fixture.include.isSelected());
+            fixture.acknowledgeNext();
+            assertEquals("Include all", bulk.getText());
+            assertFalse(fixture.include.isSelected());
+            fixture.acknowledgeNext();
+            assertTrue(fixture.snapshot.totals.isEmpty());
+        });
+    }
+
     private static UpgradeOption option(int row, String title, int level, int leaves)
     {
         UpgradeEngine.Recipe recipe = new UpgradeEngine.Recipe(row, title, Map.of(Skill.CONSTRUCTION, level),
@@ -165,6 +256,7 @@ public class HouseUpgradesPanelTest
         private final ShoppingList shopping = new ShoppingList();
         private final HouseUpgradesPanel panel = new HouseUpgradesPanel(itemId -> null);
         private final Queue<Runnable> requests = new ArrayDeque<>();
+        private final List<Map<String, Integer>> batches = new ArrayList<>();
         private final ShoppingList.Placement placement;
         private ShoppingList.Snapshot snapshot;
         private long acknowledged;
@@ -184,6 +276,20 @@ public class HouseUpgradesPanelTest
                 acknowledged = sequence;
                 publish(shopping.select(id, row));
             }));
+            panel.setBatchSelectionListener((targets, sequence) ->
+            {
+                batches.add(targets);
+                requests.add(() ->
+                {
+                    acknowledged = sequence;
+                    ShoppingList.Snapshot next = snapshot;
+                    for (Map.Entry<String, Integer> request : targets.entrySet())
+                    {
+                        next = shopping.select(request.getKey(), request.getValue());
+                    }
+                    publish(next);
+                });
+            });
             openRecipe();
         }
 
@@ -197,7 +303,7 @@ public class HouseUpgradesPanelTest
             toggle("Gallery");
             toggle("Sculpture");
             choices = find(panel, JComboBox.class, combo -> true);
-            include = find(panel, JCheckBox.class, check -> true);
+            include = find(panel, JCheckBox.class, check -> "Include in totals".equals(check.getText()));
             assertNotNull(choices);
             assertNotNull(include);
         }
@@ -226,6 +332,25 @@ public class HouseUpgradesPanelTest
         private void acknowledgeNext()
         {
             requests.remove().run();
+        }
+
+        private ShoppingList.Placement inRoom(String id, ShoppingList.Room room, List<UpgradeOption> options)
+        {
+            return new ShoppingList.Placement(id, 1, room.name + " · Ground floor", options, id, false, room);
+        }
+
+        private JButton bulkButton()
+        {
+            JButton button = find(panel, JButton.class, control -> control.getToolTipText() != null
+                && control.getToolTipText().endsWith("visible slots in Gallery"));
+            assertNotNull(button);
+            return button;
+        }
+
+        private Integer selectedTarget(String id)
+        {
+            return snapshot.placements.stream().filter(entry -> entry.id.equals(id))
+                .findFirst().orElseThrow().selectedTargetRowId;
         }
     }
 }

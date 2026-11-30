@@ -17,12 +17,15 @@ import java.awt.event.FocusEvent;
 import java.awt.event.ItemEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import javax.accessibility.AccessibleAction;
@@ -36,6 +39,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -61,6 +65,7 @@ final class HouseUpgradesPanel extends PluginPanel
 {
     private static final String ENTER_HOUSE = "Enter your house in building mode to see available upgrades.";
     private static final int CARD_TEXT_WIDTH = 176;
+    private static final Color HIDE_HIGHLIGHT_COLOR = new Color(0xe57373);
     private static final FocusAdapter REVEAL_ON_FOCUS = new FocusAdapter()
     {
         @Override
@@ -81,9 +86,14 @@ final class HouseUpgradesPanel extends PluginPanel
     private final JLabel totalsHint = message(ENTER_HOUSE);
     private final MaterialTab materialsTab;
     private final JLabel scanStatus = label(false, ColorScheme.LIGHT_GRAY_COLOR);
+    private final JCheckBox showUpgrades = filterCheckbox("Show upgrades", HouseUpgradesConfig.SHOW_UPGRADES);
+    private final JCheckBox showReplacements = filterCheckbox("Show replacements", HouseUpgradesConfig.SHOW_REPLACEMENTS);
+    private final JCheckBox showEmptySlots = filterCheckbox("Show empty slots", HouseUpgradesConfig.SHOW_EMPTY_SLOTS);
     private final Map<String, RoomSection> rooms = new HashMap<>();
     private final Map<String, PendingSelection> pendingSelections = new HashMap<>();
     private SelectionListener selectionListener = (id, rowId, sequence) -> { };
+    private BatchSelectionListener batchSelectionListener = (targets, sequence) -> { };
+    private BiConsumer<String, Boolean> filterListener = (key, enabled) -> { };
     private Consumer<ShoppingList.Entry> exclusionListener = entry -> { };
     private ShoppingList.Snapshot current;
     private long issuedSelection;
@@ -110,7 +120,7 @@ final class HouseUpgradesPanel extends PluginPanel
 
         JPanel page = new JPanel();
         MaterialTabGroup tabs = new MaterialTabGroup(page);
-        MaterialTab upgradeTab = new KeyboardTab("Upgrades", tabs, scroll(upgrades));
+        MaterialTab upgradeTab = new KeyboardTab("Upgrades", tabs, upgradesPage());
         materialsTab = new KeyboardTab("Materials", tabs, scroll(totals));
         tabs.addTab(upgradeTab);
         tabs.addTab(materialsTab);
@@ -135,9 +145,41 @@ final class HouseUpgradesPanel extends PluginPanel
         selectionListener = callback;
     }
 
+    void setBatchSelectionListener(BatchSelectionListener callback)
+    {
+        batchSelectionListener = callback;
+    }
+
+    void setFilterListener(BiConsumer<String, Boolean> callback)
+    {
+        filterListener = callback;
+    }
+
+    void updateFilters(boolean upgradesEnabled, boolean replacementsEnabled, boolean emptySlotsEnabled)
+    {
+        showUpgrades.setSelected(upgradesEnabled);
+        showReplacements.setSelected(replacementsEnabled);
+        showEmptySlots.setSelected(emptySlotsEnabled);
+    }
+
     void setExclusionListener(Consumer<ShoppingList.Entry> callback)
     {
         exclusionListener = callback;
+    }
+
+    Integer previewTargetFor(String entryId)
+    {
+        for (RoomSection room : rooms.values())
+        {
+            for (ShoppingList.Entry entry : room.group.placements)
+            {
+                if (entry.id.equals(entryId))
+                {
+                    return room.previewTargetFor(entry);
+                }
+            }
+        }
+        return null;
     }
 
     void update(ShoppingList.Snapshot snapshot, long acknowledged)
@@ -320,6 +362,37 @@ final class HouseUpgradesPanel extends PluginPanel
         return scroll;
     }
 
+    private JPanel upgradesPage()
+    {
+        JPanel page = new JPanel(new BorderLayout());
+        JPanel filters = new JPanel();
+        filters.setLayout(new BoxLayout(filters, BoxLayout.Y_AXIS));
+        filters.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+        filters.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        filters.add(showUpgrades);
+        filters.add(showReplacements);
+        filters.add(showEmptySlots);
+        page.add(filters, BorderLayout.NORTH);
+        page.add(scroll(upgrades), BorderLayout.CENTER);
+        return page;
+    }
+
+    private JCheckBox filterCheckbox(String text, String key)
+    {
+        JCheckBox checkbox = new JCheckBox(text, true);
+        checkbox.setOpaque(false);
+        checkbox.setForeground(ColorScheme.TEXT_COLOR);
+        checkbox.setFont(FontManager.getDefaultFont().deriveFont(LABEL_SIZE));
+        checkbox.addActionListener(event -> filterListener.accept(key, checkbox.isSelected()));
+        return checkbox;
+    }
+
+    private boolean isIncluded(ShoppingList.Entry entry)
+    {
+        PendingSelection pending = pendingSelections.get(entry.id);
+        return pending == null ? entry.selectedTargetRowId != null : optionIndex(entry.options, pending.targetRowId) >= 0;
+    }
+
     private static int optionIndex(List<ShoppingList.Option> options, Integer rowId)
     {
         if (rowId != null)
@@ -409,6 +482,15 @@ final class HouseUpgradesPanel extends PluginPanel
     private final class RoomSection extends JPanel
     {
         private final JToggleButton toggle = disclosureButton(ColorScheme.DARKER_GRAY_COLOR);
+        private final JButton selectAll = new JButton()
+        {
+            @Override
+            protected void paintComponent(Graphics graphics)
+            {
+                super.paintComponent(graphics);
+                paintKeyboardFocus(this, graphics);
+            }
+        };
         private final JPanel content = new JPanel();
         private final Map<String, PlacementCard> slots = new HashMap<>();
         private List<String> displayedSlots = List.of();
@@ -429,21 +511,25 @@ final class HouseUpgradesPanel extends PluginPanel
                 update(group);
                 refresh(this);
             });
-            add(toggle, BorderLayout.NORTH);
+            selectAll.setFont(FontManager.getDefaultFont().deriveFont(LABEL_SIZE));
+            selectAll.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+            selectAll.setForeground(ColorScheme.TEXT_COLOR);
+            selectAll.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+            selectAll.addFocusListener(REVEAL_ON_FOCUS);
+            selectAll.addActionListener(event -> selectVisibleSlots());
+            JPanel header = new JPanel(new BorderLayout(1, 0));
+            header.setOpaque(false);
+            header.add(toggle, BorderLayout.CENTER);
+            header.add(selectAll, BorderLayout.EAST);
+            add(header, BorderLayout.NORTH);
             add(content, BorderLayout.CENTER);
         }
 
         private void update(ShoppingList.RoomGroup next)
         {
             group = next;
+            updateHeader();
             int count = group.placements.size();
-            long selected = group.placements.stream().filter(entry -> entry.selectedTargetRowId != null).count();
-            String summary = count + (count == 1 ? " slot" : " slots");
-            if (selected > 0)
-            {
-                summary += " · " + selected + " selected";
-            }
-            setDisclosureText(toggle, group.title, summary, 180);
             if (!toggle.isSelected())
             {
                 return;
@@ -452,10 +538,9 @@ final class HouseUpgradesPanel extends PluginPanel
             List<String> ids = new ArrayList<>(count);
             for (ShoppingList.Entry placement : group.placements)
             {
-                String id = placement.slotId == null || placement.slotId.isBlank()
-                    ? "placement:" + placement.id : "slot:" + placement.slotId;
+                String id = cardId(placement);
                 ids.add(id);
-                slots.computeIfAbsent(id, ignored -> new PlacementCard()).update(placement, group.floor);
+                slots.computeIfAbsent(id, ignored -> new PlacementCard(this)).update(placement, group.floor);
             }
             if (!displayedSlots.equals(ids))
             {
@@ -474,6 +559,80 @@ final class HouseUpgradesPanel extends PluginPanel
             }
         }
 
+        private void updateHeader()
+        {
+            int count = group.placements.size();
+            int selected = includedCount();
+            String summary = count + (count == 1 ? " slot" : " slots");
+            if (selected > 0)
+            {
+                summary += " · " + selected + " selected";
+            }
+            setDisclosureText(toggle, group.title, summary, 112);
+            String action = selected == count ? "Clear all" : "Include all";
+            String actionInRoom = action + " visible slots in " + group.title;
+            if (!action.equals(selectAll.getText()) || !actionInRoom.equals(selectAll.getToolTipText()))
+            {
+                selectAll.setText(action);
+                selectAll.setToolTipText(actionInRoom);
+                selectAll.getAccessibleContext().setAccessibleName(actionInRoom);
+            }
+            selectAll.setEnabled(count > 0);
+        }
+
+        private int includedCount()
+        {
+            int count = 0;
+            for (ShoppingList.Entry entry : group.placements)
+            {
+                if (isIncluded(entry))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        private void selectVisibleSlots()
+        {
+            boolean clear = includedCount() == group.placements.size();
+            Map<String, Integer> targets = new LinkedHashMap<>();
+            for (ShoppingList.Entry entry : group.placements)
+            {
+                if (isIncluded(entry) == clear)
+                {
+                    targets.put(entry.id, clear ? null : targetFor(entry));
+                }
+            }
+            if (targets.isEmpty())
+            {
+                return;
+            }
+            long sequence = ++issuedSelection;
+            targets.forEach((entryId, target) -> pendingSelections.put(entryId, new PendingSelection(sequence, target)));
+            update(group);
+            batchSelectionListener.select(Collections.unmodifiableMap(targets), sequence);
+        }
+
+        private Integer previewTargetFor(ShoppingList.Entry entry)
+        {
+            PlacementCard card = slots.get(cardId(entry));
+            Integer manual = card != null && entry.id.equals(card.entry.id) ? card.manualPreviewRowId : null;
+            return optionIndex(entry.options, manual) >= 0 ? manual : null;
+        }
+
+        private int targetFor(ShoppingList.Entry entry)
+        {
+            Integer preview = previewTargetFor(entry);
+            return preview == null ? entry.options.get(0).targetRowId : preview;
+        }
+
+        private String cardId(ShoppingList.Entry entry)
+        {
+            return entry.slotId == null || entry.slotId.isBlank()
+                ? "placement:" + entry.id : "slot:" + entry.slotId;
+        }
+
         @Override
         public Dimension getMaximumSize()
         {
@@ -483,9 +642,10 @@ final class HouseUpgradesPanel extends PluginPanel
 
     private final class PlacementCard extends JPanel
     {
+        private final RoomSection room;
         private final JToggleButton toggle = disclosureButton(ColorScheme.DARK_GRAY_COLOR);
         private final JPanel detailBody = new JPanel(new BorderLayout(0, 6));
-        private final JMenuItem exclude = new JMenuItem("Exclude highlight");
+        private final JMenuItem exclude = new JMenuItem("Hide highlight");
         private final JComboBox<TargetChoice> choices = new JComboBox<>();
         private final JCheckBox include = new JCheckBox("Include in totals");
         private final JLabel requirements = label(false, ColorScheme.LIGHT_GRAY_COLOR);
@@ -499,8 +659,9 @@ final class HouseUpgradesPanel extends PluginPanel
         private PendingSelection shownPending;
         private boolean updatingChoices;
 
-        private PlacementCard()
+        private PlacementCard(RoomSection room)
         {
+            this.room = room;
             setLayout(new BorderLayout());
             setBackground(ColorScheme.DARKER_GRAY_COLOR);
             setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -567,6 +728,7 @@ final class HouseUpgradesPanel extends PluginPanel
 
             JPopupMenu popup = new JPopupMenu();
             exclude.setEnabled(false);
+            exclude.setForeground(HIDE_HIGHLIGHT_COLOR);
             exclude.setToolTipText("Hide the in-game highlight for this furniture slot.");
             exclude.addActionListener(event -> exclusionListener.accept(entry));
             popup.add(exclude);
@@ -664,7 +826,7 @@ final class HouseUpgradesPanel extends PluginPanel
             }
             if (entry.excluded)
             {
-                notes.add("Highlight excluded");
+                notes.add("Highlight hidden");
             }
             setDisclosureText(toggle, entry.title, String.join(" · ", notes), 172);
         }
@@ -682,6 +844,7 @@ final class HouseUpgradesPanel extends PluginPanel
             PendingSelection pending = new PendingSelection(++issuedSelection, target);
             pendingSelections.put(entry.id, pending);
             shownPending = pending;
+            room.updateHeader();
             selectionListener.select(entry.id, target, pending.sequence);
         }
 
@@ -728,6 +891,12 @@ final class HouseUpgradesPanel extends PluginPanel
     interface SelectionListener
     {
         void select(String placementId, Integer targetRowId, long sequence);
+    }
+
+    @FunctionalInterface
+    interface BatchSelectionListener
+    {
+        void select(Map<String, Integer> targets, long sequence);
     }
 
     private static final class PendingSelection

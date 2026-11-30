@@ -1,5 +1,6 @@
 package com.houseupgrades;
 
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -21,10 +23,12 @@ import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.Text;
 
 final class HouseUpgradesMenu
 {
+    private static final String HIDE_HIGHLIGHT = ColorUtil.wrapWithColorTag("Hide highlight", new Color(0xe57373));
     private static final Set<MenuAction> NATIVE_OBJECT_OPTIONS = EnumSet.of(
         MenuAction.GAME_OBJECT_FIRST_OPTION,
         MenuAction.GAME_OBJECT_SECOND_OPTION,
@@ -43,7 +47,8 @@ final class HouseUpgradesMenu
     }
 
     void onMenuOpened(MenuOpened event, List<HouseUpgradesPlugin.Highlight> highlights,
-        BiConsumer<String, String> excludeSlot)
+        BiConsumer<String, String> excludeSlot, Function<String, ShoppingList.Entry> planEntry,
+        BiConsumer<ShoppingList.Entry, Boolean> setIncluded)
     {
         if (highlights.isEmpty() || !inBuildingMode())
         {
@@ -102,29 +107,44 @@ final class HouseUpgradesMenu
             selected = matched;
         }
 
-        if (selected != null)
+        if (selected == null)
         {
-            String slotId = selected.slotId;
-            String label = selected.label;
-            // The opened menu is ordered bottom-first. Leave Cancel at the bottom
-            // and leave the default action at the top.
-            Menu menu = client.getMenu();
-            MenuEntry[] entries = menu.getMenuEntries();
-            int index = entries.length > 1 && entries[0].getType() == MenuAction.CANCEL ? 1 : 0;
-            menu.createMenuEntry(index)
-                .setOption("Exclude")
-                .setTarget(Text.escapeJagex(label))
-                .setType(MenuAction.RUNELITE_LOW_PRIORITY)
-                .setForceLeftClick(false)
-                .onClick(ignored ->
-                {
-                    if (inBuildingMode() && client.getTopLevelWorldView() == view && view.getScene() == scene
-                        && view.getPlane() == plane)
-                    {
-                        excludeSlot.accept(slotId, label);
-                    }
-                });
+            return;
         }
+
+        String slotId = selected.slotId;
+        String label = selected.label;
+        String target = Text.escapeJagex(label);
+        // The opened menu is ordered bottom-first. Leave Cancel at the bottom
+        // and leave the default action at the top.
+        Menu menu = client.getMenu();
+        MenuEntry[] entries = menu.getMenuEntries();
+        if (entries.length == 0 || entries.length == 1 && entries[0].getType() == MenuAction.CANCEL)
+        {
+            return;
+        }
+        int index = entries[0].getType() == MenuAction.CANCEL ? 1 : 0;
+        BiConsumer<String, Runnable> addAction = (option, action) -> menu.createMenuEntry(index)
+            .setOption(option)
+            .setTarget(target)
+            .setType(MenuAction.RUNELITE_LOW_PRIORITY)
+            .setForceLeftClick(false)
+            .onClick(ignored ->
+            {
+                if (inBuildingMode() && client.getTopLevelWorldView() == view && view.getScene() == scene
+                    && view.getPlane() == plane)
+                {
+                    action.run();
+                }
+            });
+
+        ShoppingList.Entry entry = planEntry.apply(slotId);
+        if (entry != null && slotId.equals(entry.slotId) && !entry.options.isEmpty())
+        {
+            boolean include = entry.selectedTargetRowId == null;
+            addAction.accept(include ? "Add to plan" : "Remove from plan", () -> setIncluded.accept(entry, include));
+        }
+        addAction.accept(HIDE_HIGHLIGHT, () -> excludeSlot.accept(slotId, label));
     }
 
     private boolean inBuildingMode()

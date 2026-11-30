@@ -16,22 +16,25 @@ In a Throne Room, several centre floors share the same appearance. Open the game
 
 ![Furniture outlined in teal and amber in a player-owned house, with a tooltip listing replacements for an ornamental globe](docs/screenshots/house-highlights.png)
 
-In RuneLite's **House Upgrades** settings:
+The three **Visibility** checkboxes are available in RuneLite's settings and at the top of the **Upgrades** tab. All three are on by default.
 
-- **Show replacements** includes alternatives that require removing the old furniture. This is enabled by default.
-- **Show empty hotspots** includes empty furnishing slots in the overlay and sidebar. This is enabled by default.
-- **Show builds using gold leaf**, **marble blocks**, **condensed gold**, and **magic stones** are four independent settings, all enabled by default. Turning one off hides any recipe that uses that material. Other eligible options stay visible.
-- **Show event-reward upgrades** is off by default. Turn it on to include options that require rewards or unlocks from Leagues, Deadman, and other events. Ordinary upgrades from already decorated furniture remain visible.
-- **Crystal saw** assumes a usable saw and adds three levels where the recipe supports it.
-- **Spicy stew boost** adds the selected result to your unboosted Construction level, from zero to five.
+- **Show upgrades** includes improvements to installed furniture.
+- **Show replacements** includes alternatives that require removing the old furniture.
+- **Show empty slots** includes places where you can build new furniture.
 
-## Exclude a furniture slot
+Under **Construction boosts**, enable **Crystal saw** to add three levels where the recipe supports it. Set **Spicy stew boost** to add zero to five levels to your unboosted Construction level.
 
-In Building Mode, right-click highlighted furniture and choose **Exclude**. You can also right-click its card in the **Upgrades** sidebar and choose **Exclude highlight**. The plugin saves one line for that slot in **Excluded slots**. Delete its line and leave the text field to restore the highlight.
+Under **Materials and unlocks**, **Show builds using gold leaf**, **marble blocks**, **condensed gold**, and **magic stones** control which recipes are eligible. Each is enabled by default. **Show event-reward upgrades** is off by default. Turn it on to include recipes that require rewards or unlocks from Leagues, Deadman, and other events.
+
+## Hide a highlight
+
+Right-click highlighted furniture in Building Mode or its card in the **Upgrades** sidebar and choose **Hide highlight**. The slot stays available for planning. To restore its outline, open **Hidden highlights** in the plugin settings, delete its line in **Excluded slots**, and leave the text field.
 
 ## Materials sidebar
 
 Open **House Upgrades** from the Construction icon on RuneLite's sidebar. **Upgrades** groups eligible spots by floor and room. Open a room to see its installed furniture and empty spots, then open a spot to see its choices and ingredients. The highest eligible target is previewed by default. Pick a target and tick **Include in totals** to add it to **Materials**.
+
+Click **Include all** on a room to add all its visible slots, keeping the targets you've already selected. Click **Clear all** to remove the room's visible selections. In Building Mode, right-click highlighted furniture and choose **Add to plan** or **Remove from plan** to change its selection from the game. A selection hidden by a visibility filter drops out of **Materials** and returns when its filter is back on and the target is still eligible.
 
 Each slot contributes one selected target to the totals. When a target needs earlier tiers, the sidebar shows the build and upgrade steps in order and counts their combined ingredients. Already installed tiers are excluded from the cost. As you complete steps in the planned slot, the list updates to the remaining ingredients. The last scan and your selections stay visible while you leave the house to gather supplies. Re-enter Building Mode to refresh furniture that has changed. Choices are cleared when you log out. A green check beside an ingredient means your current inventory slots contain the required quantity. Hover an ingredient to compare the quantities you have and need. The Materials tab checks against the combined requirement.
 
@@ -68,7 +71,7 @@ The Gradle tests include an offline replay of archived game rows through the shi
 ## In-game check
 
 1. Enter your own POH in Building Mode. Check a low-tier rug and curtains, including a blocked window or repeated room if available.
-2. Toggle **Show replacements** and confirm replacement-only outlines disappear and return. Hover a highlight to check its action and required level.
+2. Toggle each visibility checkbox and check that the sidebar and outlines agree. Hover a mixed slot to check that its tooltip lists the visible choices.
 3. Turn off each of the four material filters. Check that its recipes disappear and cheaper alternatives remain.
 4. Check that event-reward options are hidden by default. Enable the setting and check an applicable recipe near its required level.
 5. Try both boost settings near a Construction level requirement. Check that already maxed furniture stays unmarked and an upgrade or replacement refreshes the result.
