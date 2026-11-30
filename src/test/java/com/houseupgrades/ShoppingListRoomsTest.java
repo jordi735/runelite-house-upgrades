@@ -108,7 +108,7 @@ public class ShoppingListRoomsTest
 
     private static ShoppingList.Placement placement(String id, ShoppingList.Room room, UpgradeOption... options)
     {
-        return new ShoppingList.Placement(id, RUG, room.name, List.of(options), "slot:" + id, false, room);
+        return new ShoppingList.Placement(id, RUG, room.name, List.of(options), "slot:" + id, room);
     }
 
     private static List<String> roomIds(ShoppingList.Snapshot snapshot)

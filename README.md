@@ -26,15 +26,11 @@ Under **Construction boosts**, enable **Crystal saw** to add three levels where 
 
 Under **Materials and unlocks**, **Show builds using gold leaf**, **marble blocks**, **condensed gold**, and **magic stones** control which recipes are eligible. Each is enabled by default. **Show event-reward upgrades** is off by default. Turn it on to include recipes that require rewards or unlocks from Leagues, Deadman, and other events.
 
-## Hide a highlight
-
-Right-click highlighted furniture in Building Mode or its card in the **Upgrades** sidebar and choose **Hide highlight**. The slot stays available for planning. To restore its outline, open **Hidden highlights** in the plugin settings, delete its line in **Excluded slots**, and leave the text field.
-
 ## Materials sidebar
 
 Open **House Upgrades** from the Construction icon on RuneLite's sidebar. **Upgrades** groups eligible spots by floor and room. Open a room to see its installed furniture and empty spots, then open a spot to see its choices and ingredients. The highest eligible target is previewed by default. Pick a target and tick **Include in totals** to add it to **Materials**.
 
-Click **Include all** on a room to add all its visible slots, keeping the targets you've already selected. Click **Clear all** to remove the room's visible selections. In Building Mode, right-click highlighted furniture and choose **Add to plan** or **Remove from plan** to change its selection from the game. A selection hidden by a visibility filter drops out of **Materials** and returns when its filter is back on and the target is still eligible.
+Click **Include all** on a room to add all its visible slots, keeping the targets you've already selected. Click **Clear all** to remove the room's visible selections. In Building Mode, right-click highlighted furniture and use **[House Upgrades] Add to plan** or **[House Upgrades] Remove from plan**. A selection hidden by a visibility filter drops out of **Materials** and returns when its filter is back on and the target is still eligible.
 
 Each slot contributes one selected target to the totals. When a target needs earlier tiers, the sidebar shows the build and upgrade steps in order and counts their combined ingredients. Already installed tiers are excluded from the cost. As you complete steps in the planned slot, the list updates to the remaining ingredients. The last scan and your selections stay visible while you leave the house to gather supplies. Re-enter Building Mode to refresh furniture that has changed. Choices are cleared when you log out. A green check beside an ingredient means your current inventory slots contain the required quantity. Hover an ingredient to compare the quantities you have and need. The Materials tab checks against the combined requirement.
 

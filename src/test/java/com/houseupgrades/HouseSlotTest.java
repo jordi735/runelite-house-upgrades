@@ -47,6 +47,8 @@ import net.runelite.api.gameval.ObjectID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.ui.ColorScheme;
+import net.runelite.client.util.ColorUtil;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -77,7 +79,7 @@ public class HouseSlotTest
         loaded.set(first.view);
         assertTrue(house.synchronize(catalog));
         HouseScene.FurniturePlacement original = onlyPlacement(house, catalog);
-        assertNotNull(original.exclusionId);
+        assertNotNull(original.slotId);
 
         // A quarter-turned copy keeps the template slot at (2, 1). The new
         // tier covers a smaller footprint and the ground plane moved up.
@@ -87,7 +89,7 @@ public class HouseSlotTest
         assertTrue(house.synchronize(catalog));
         HouseScene.FurniturePlacement reloaded = onlyPlacement(house, catalog);
         assertEquals(original.id, reloaded.id);
-        assertEquals(original.exclusionId, reloaded.exclusionId);
+        assertEquals(original.slotId, reloaded.slotId);
         assertEquals(original.roomId, reloaded.roomId);
         assertEquals("Parlour", reloaded.roomName);
         assertEquals(0, reloaded.roomFloor);
@@ -118,7 +120,7 @@ public class HouseSlotTest
         HouseScene.FurniturePlacement installed = onlyPlacement(house, catalog);
         assertTrue(installed.furniture.rowId > 0);
         assertEquals(plan.id, installed.id);
-        assertEquals(plan.exclusionId, installed.exclusionId);
+        assertEquals(plan.slotId, installed.slotId);
     }
 
     @Test
@@ -139,8 +141,8 @@ public class HouseSlotTest
 
         List<HouseScene.FurniturePlacement> placements = house.placements(catalog);
         assertEquals(5, placements.size());
-        assertTrue(placements.stream().allMatch(placement -> placement.exclusionId != null));
-        assertEquals(5, placements.stream().map(placement -> placement.exclusionId).distinct().count());
+        assertTrue(placements.stream().allMatch(placement -> placement.slotId != null));
+        assertEquals(5, placements.stream().map(placement -> placement.slotId).distinct().count());
         assertEquals(3, placements.stream().map(placement -> placement.roomId).distinct().count());
         assertEquals(3, placements.stream().filter(placement -> placement.roomFloor == 0
             && placement.roomX == 1 && placement.roomY == 1).count());
@@ -541,11 +543,13 @@ public class HouseSlotTest
     }
 
     @Test
-    public void planAndHideMenuOnlyUseMatchingNativeObjectsAndPreserveTheDefaultAction() throws Exception
+    public void planMenuUsesOneColoredActionWithOnlyTheSlotNameAndPreservesNativeDefaults() throws Exception
     {
         RuntimeFixture fixture = new RuntimeFixture();
+        fixture.addMixedFurniture();
         fixture.tick();
-        HouseUpgradesPlugin.Highlight highlighted = fixture.plugin.getHighlights().get(0);
+        HouseUpgradesPlugin.Highlight highlighted = fixture.plugin.getHighlights().stream()
+            .filter(highlight -> highlight.empty).findFirst().orElseThrow();
         GameObject chair = (GameObject) highlighted.objects.get(0);
         Point anchor = chair.getSceneMinLocation();
 
@@ -593,10 +597,12 @@ public class HouseSlotTest
             }
         });
         HouseUpgradesMenu adapter = new HouseUpgradesMenu(client);
-        List<String> exclusions = new ArrayList<>();
         List<Boolean> inclusions = new ArrayList<>();
         List<String> lookedUpSlots = new ArrayList<>();
-        ShoppingList.Entry unselected = fixture.plan().placements.get(0);
+        ShoppingList.Entry unselected = fixture.plan().placements.stream()
+            .filter(entry -> highlighted.slotId.equals(entry.slotId)).findFirst().orElseThrow();
+        assertEquals("Parlour · Ground floor", unselected.location);
+        ShoppingList.Entry otherSlot = fixture.installedChair();
         AtomicReference<ShoppingList.Entry> plan = new AtomicReference<>(unselected);
         Consumer<List<MenuEntry>> open = nativeEntries ->
         {
@@ -605,7 +611,7 @@ public class HouseSlotTest
             pluginEntries.clear();
             MenuOpened opened = new MenuOpened();
             opened.setMenuEntries(menuEntries.toArray(new MenuEntry[0]));
-            adapter.onMenuOpened(opened, List.of(highlighted), (id, label) -> exclusions.add(id), id ->
+            adapter.onMenuOpened(opened, List.of(highlighted), id ->
             {
                 lookedUpSlots.add(id);
                 return plan.get();
@@ -619,40 +625,49 @@ public class HouseSlotTest
         assertEquals(5, menuEntries.size());
         assertTrue(lookedUpSlots.isEmpty());
 
+        plan.set(otherSlot);
+        open.accept(List.of(cancel.entry, build.entry));
+        assertEquals(2, menuEntries.size());
+        assertSame(cancel.entry, menuEntries.get(0));
+        assertSame(build.entry, menuEntries.get(1));
+        assertTrue(pluginEntries.isEmpty());
+        lookedUpSlots.clear();
+
+        plan.set(unselected);
         open.accept(List.of(cancel.entry, build.entry));
         assertEquals(List.of(highlighted.slotId), lookedUpSlots);
+        assertEquals(1, pluginEntries.size());
         TestMenuEntry add = pluginEntries.get(0);
-        TestMenuEntry hide = pluginEntries.get(1);
-        assertEquals(4, menuEntries.size());
+        assertEquals(3, menuEntries.size());
         assertSame(cancel.entry, menuEntries.get(0));
-        assertSame(hide.entry, menuEntries.get(1));
-        assertSame(add.entry, menuEntries.get(2));
-        assertSame(build.entry, menuEntries.get(3));
-        assertEquals("Add to plan", add.option);
-        assertEquals("<col=e57373>Hide highlight</col>", hide.option);
-        for (TestMenuEntry action : pluginEntries)
-        {
-            assertEquals(MenuAction.RUNELITE_LOW_PRIORITY, action.type);
-            assertFalse(action.forceLeftClick);
-        }
+        assertSame(add.entry, menuEntries.get(1));
+        assertSame(build.entry, menuEntries.get(2));
+        assertEquals(ColorUtil.wrapWithColorTag("[House Upgrades] Add to plan", ColorScheme.BRAND_ORANGE), add.option);
+        assertEquals("Chair space", add.target);
+        assertEquals(MenuAction.RUNELITE_LOW_PRIORITY, add.type);
+        assertFalse(add.forceLeftClick);
         add.action.accept(add.entry);
-        hide.action.accept(hide.entry);
         assertEquals(List.of(true), inclusions);
-        assertEquals(List.of(highlighted.slotId), exclusions);
 
         fixture.scene.plane = 1;
         add.action.accept(add.entry);
-        hide.action.accept(hide.entry);
         assertEquals(1, inclusions.size());
-        assertEquals(1, exclusions.size());
         fixture.scene.plane = 0;
 
         ShoppingList shopping = (ShoppingList) RuntimeFixture.pluginField("shoppingList").get(fixture.plugin);
-        plan.set(shopping.select(unselected.id, unselected.options.get(0).targetRowId).placements.get(0));
+        plan.set(shopping.select(unselected.id, unselected.options.get(0).targetRowId).placements.stream()
+            .filter(entry -> entry.id.equals(unselected.id)).findFirst().orElseThrow());
         open.accept(List.of(build.entry));
+        assertEquals(1, pluginEntries.size());
         TestMenuEntry remove = pluginEntries.get(0);
-        assertSame(build.entry, menuEntries.get(menuEntries.size() - 1));
-        assertEquals("Remove from plan", remove.option);
+        assertEquals(2, menuEntries.size());
+        assertSame(remove.entry, menuEntries.get(0));
+        assertSame(build.entry, menuEntries.get(1));
+        assertEquals(ColorUtil.wrapWithColorTag("[House Upgrades] Remove from plan", ColorScheme.BRAND_ORANGE),
+            remove.option);
+        assertEquals("Chair space", remove.target);
+        assertEquals(MenuAction.RUNELITE_LOW_PRIORITY, remove.type);
+        assertFalse(remove.forceLeftClick);
         remove.action.accept(remove.entry);
         assertEquals(List.of(true, false), inclusions);
 
@@ -665,9 +680,7 @@ public class HouseSlotTest
 
         fixture.loaded.set(new TestScene(0, 2, 3).view);
         remove.action.accept(remove.entry);
-        hide.action.accept(hide.entry);
         assertEquals(2, inclusions.size());
-        assertEquals(1, exclusions.size());
         SwingUtilities.invokeAndWait(() -> { });
     }
 
@@ -948,6 +961,7 @@ public class HouseSlotTest
         private final MenuEntry entry;
         private MenuAction type;
         private String option;
+        private String target;
         private boolean forceLeftClick = true;
         private Consumer<MenuEntry> action;
 
@@ -976,6 +990,7 @@ public class HouseSlotTest
                         option = (String) args[0];
                         return self;
                     case "setTarget":
+                        target = (String) args[0];
                         return self;
                     case "setForceLeftClick":
                         forceLeftClick = (boolean) args[0];

@@ -268,7 +268,7 @@ public class HouseUpgradesPanelTest
             ShoppingList.Room room = new ShoppingList.Room("gallery", "Gallery", 0, 1, 1);
             placement = new ShoppingList.Placement("slot", 1, "Gallery · Ground floor",
                 List.of(option(FINE, "Fine sculpture", 69, 4), option(ORNATE, "Ornate sculpture", 71, 8)),
-                "stable-slot", false, room);
+                "stable-slot", room);
             ShoppingList.Snapshot initial = scan(1, List.of(placement));
             publish(initiallyIncluded ? shopping.select(initial.placements.get(0).id, ORNATE) : initial);
             panel.setSelectionListener((id, row, sequence) -> requests.add(() ->
@@ -325,7 +325,7 @@ public class HouseUpgradesPanelTest
         private void publishOptions(List<UpgradeOption> options)
         {
             ShoppingList.Placement updated = new ShoppingList.Placement(placement.id, placement.installedRowId,
-                placement.location, options, placement.slotId, placement.excluded, placement.room);
+                placement.location, options, placement.slotId, placement.room);
             publish(scan(1, List.of(updated)));
         }
 
@@ -336,7 +336,7 @@ public class HouseUpgradesPanelTest
 
         private ShoppingList.Placement inRoom(String id, ShoppingList.Room room, List<UpgradeOption> options)
         {
-            return new ShoppingList.Placement(id, 1, room.name + " · Ground floor", options, id, false, room);
+            return new ShoppingList.Placement(id, 1, room.name + " · Ground floor", options, id, room);
         }
 
         private JButton bulkButton()

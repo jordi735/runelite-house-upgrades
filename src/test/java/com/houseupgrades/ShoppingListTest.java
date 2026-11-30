@@ -198,7 +198,7 @@ public class ShoppingListTest
             "99 Smithing", List.of(new UpgradeOption.Step(5692, runite.name, 28, true)), Map.of());
         ShoppingList.Room skillHall = room("Skill hall");
         ShoppingList.Placement stand = new ShoppingList.Placement("armour", 5690, skillHall.name,
-            List.of(adamantiteReplacement, runiteReplacement), "slot:armour", false, skillHall);
+            List.of(adamantiteReplacement, runiteReplacement), "slot:armour", skillHall);
         ShoppingList.Snapshot snapshot = new ShoppingList().update(1, true, List.of(stand), ITEM_NAME);
         assertEquals(List.of(5692, 5691), at(snapshot, skillHall.name).options.stream()
             .map(option -> option.targetRowId).collect(Collectors.toList()));
@@ -268,7 +268,7 @@ public class ShoppingListTest
         shoppingList.select(installed.id, OPULENT);
 
         ShoppingList.Placement newlyInstalled = new ShoppingList.Placement("first", 5524, "Parlour",
-            List.of(OPULENT_RUG), "slot:first", false, room("Parlour"));
+            List.of(OPULENT_RUG), "slot:first", room("Parlour"));
         ShoppingList.Snapshot changed = shoppingList.update(6, true, List.of(newlyInstalled), ITEM_NAME);
         assertNull(at(changed, "Parlour").selectedTargetRowId);
         assertTrue(changed.totals.isEmpty());
@@ -285,6 +285,7 @@ public class ShoppingListTest
         ShoppingList.Snapshot reloaded = shoppingList.update(8, true, List.of(reusedPlacement), ITEM_NAME);
         ShoppingList.Entry current = at(reloaded, "Parlour");
         assertNotEquals(first.id, current.id);
+        assertEquals(first.slotId, current.slotId);
         assertEquals(Integer.valueOf(OPULENT), current.selectedTargetRowId);
         Map<Integer, Long> selectedMaterials = Map.of(ItemID.CLOTH, 4L, ItemID.GOLD_LEAF, 1L);
         assertEquals(selectedMaterials, quantities(reloaded.totals));
@@ -303,24 +304,6 @@ public class ShoppingListTest
     }
 
     @Test
-    public void excludingAHighlightRetainsItsRecipeAndSelectedMaterials()
-    {
-        ShoppingList shoppingList = new ShoppingList();
-        ShoppingList.Entry entry = at(shoppingList.update(6, true,
-            List.of(rug("first", "Parlour", OPULENT_RUG)), ITEM_NAME), "Parlour");
-        shoppingList.select(entry.id, OPULENT);
-
-        ShoppingList.Placement excluded = new ShoppingList.Placement("first", RUG, "Parlour",
-            List.of(OPULENT_RUG), "slot:first", true, room("Parlour"));
-        ShoppingList.Snapshot snapshot = shoppingList.update(6, true, List.of(excluded), ITEM_NAME);
-        ShoppingList.Entry updated = at(snapshot, "Parlour");
-        assertTrue(updated.excluded);
-        assertEquals(entry.slotId, updated.slotId);
-        assertEquals(Integer.valueOf(OPULENT), updated.selectedTargetRowId);
-        assertEquals(Map.of(ItemID.CLOTH, 4L, ItemID.GOLD_LEAF, 1L), quantities(snapshot.totals));
-    }
-
-    @Test
     public void selectedChainOnlyCountsTheRemainingTiersAfterBuildingItsBase()
     {
         ShoppingList shoppingList = new ShoppingList();
@@ -334,7 +317,7 @@ public class ShoppingListTest
             List.of(build, upgrade), Map.of(ItemID.PLANK_OAK, 5, ItemID.GOLD_LEAF, 2));
 
         ShoppingList.Placement empty = new ShoppingList.Placement("first", 0, "Garden", List.of(full),
-            "slot:first", false, room("Garden"));
+            "slot:first", room("Garden"));
         ShoppingList.Entry entry = at(shoppingList.update(6, true, List.of(empty), ITEM_NAME), "Garden");
         assertEquals(Map.of(ItemID.PLANK_OAK, 5L, ItemID.GOLD_LEAF, 2L),
             quantities(shoppingList.select(entry.id, finalTier).totals));
@@ -342,7 +325,7 @@ public class ShoppingListTest
         UpgradeOption remaining = new UpgradeOption("Base tier", recipe, false, false, false, "",
             List.of(upgrade), recipe.materials);
         ShoppingList.Placement installed = new ShoppingList.Placement("first", base, "Garden", List.of(remaining),
-            "slot:first", false, room("Garden"));
+            "slot:first", room("Garden"));
         ShoppingList.Snapshot afterBuild = shoppingList.update(6, true, List.of(installed), ITEM_NAME);
         assertEquals(Integer.valueOf(finalTier), at(afterBuild, "Garden").selectedTargetRowId);
         assertEquals(Map.of(ItemID.GOLD_LEAF, 2L), quantities(afterBuild.totals));
@@ -364,16 +347,16 @@ public class ShoppingListTest
         ShoppingList shoppingList = new ShoppingList();
         ShoppingList.Room garden = room("Garden");
         ShoppingList.Placement empty = new ShoppingList.Placement("first", 0, "Garden", List.of(full),
-            "slot:first", false, garden);
+            "slot:first", garden);
         ShoppingList.Entry entry = at(shoppingList.update(6, true, List.of(empty), ITEM_NAME), "Garden");
         shoppingList.select(entry.id, finalTier);
 
         ShoppingList.Placement filtered = new ShoppingList.Placement("first", base, "Garden", List.of(),
-            "slot:first", false, garden);
+            "slot:first", garden);
         assertTrue(shoppingList.update(6, true, List.of(filtered), ITEM_NAME).totals.isEmpty());
 
         ShoppingList.Placement visible = new ShoppingList.Placement("first", base, "Garden", List.of(remaining),
-            "slot:first", false, garden);
+            "slot:first", garden);
         ShoppingList.Snapshot restored = shoppingList.update(6, true, List.of(visible), ITEM_NAME);
         assertEquals(Integer.valueOf(finalTier), at(restored, "Garden").selectedTargetRowId);
         assertEquals(Map.of(ItemID.GOLD_LEAF, 2L), quantities(restored.totals));
@@ -419,7 +402,7 @@ public class ShoppingListTest
     {
         ShoppingList.Room garden = room("Superior Garden");
         return new ShoppingList.Placement("tree", installed, tier, garden.name, List.of(options),
-            "slot:tree", false, garden);
+            "slot:tree", garden);
     }
 
     private static UpgradeOption treeOption(int row, int tier, String name, int level, boolean replacement)
@@ -442,7 +425,7 @@ public class ShoppingListTest
 
     private static ShoppingList.Placement rug(String id, String location, UpgradeOption... options)
     {
-        return new ShoppingList.Placement(id, RUG, location, List.of(options), "slot:" + id, false, room(location));
+        return new ShoppingList.Placement(id, RUG, location, List.of(options), "slot:" + id, room(location));
     }
 
     private static ShoppingList.Room room(String name)

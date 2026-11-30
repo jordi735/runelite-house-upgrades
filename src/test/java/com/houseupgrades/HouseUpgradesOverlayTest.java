@@ -249,12 +249,12 @@ public class HouseUpgradesOverlayTest
     private static HouseUpgradesPlugin.Highlight highlight(TileObject object, String name) throws Exception
     {
         Constructor<HouseUpgradesPlugin.Highlight> constructor = HouseUpgradesPlugin.Highlight.class
-            .getDeclaredConstructor(List.class, List.class, String.class, String.class, boolean.class);
+            .getDeclaredConstructor(List.class, List.class, String.class, boolean.class);
         constructor.setAccessible(true);
         UpgradeEngine.Recipe recipe = new UpgradeEngine.Recipe(1, "Upgrade", Map.of(Skill.CONSTRUCTION, 10),
             Map.of(), -1, List.of(), false);
         UpgradeOption option = new UpgradeOption(name, recipe, false, false, false, "", List.of(), Map.of());
-        return constructor.newInstance(List.of(object), List.of(option), name, name, false);
+        return constructor.newInstance(List.of(object), List.of(option), name, false);
     }
 
     private static <T> T proxy(Class<T> type, Map<String, Object> values)

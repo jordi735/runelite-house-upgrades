@@ -3,7 +3,6 @@ package com.houseupgrades;
 import com.google.inject.Provides;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -147,7 +146,6 @@ public class HouseUpgradesPlugin extends Plugin
         publishedPlan = new PlanPublication(emptyPlan, 0L);
         panel.setSelectionListener(this::selectShoppingTarget);
         panel.setBatchSelectionListener(this::selectShoppingTargets);
-        panel.setExclusionListener(this::excludeFromSidebar);
         panel.setFilterListener(this::setDisplayFilter);
         updateFilterControls();
         panel.update(emptyPlan, 0L);
@@ -414,8 +412,7 @@ public class HouseUpgradesPlugin extends Plugin
     {
         if (houseScene.isActive())
         {
-            menu.onMenuOpened(event, highlights, this::excludeFromMenu, this::activePlanEntry,
-                this::setPlanInclusionFromMenu);
+            menu.onMenuOpened(event, highlights, this::activePlanEntry, this::setPlanInclusionFromMenu);
         }
     }
 
@@ -604,15 +601,10 @@ public class HouseUpgradesPlugin extends Plugin
         List<ScannedPlacement> scan = new ArrayList<>();
         for (HouseScene.FurniturePlacement placement : houseScene.placements(currentCatalog))
         {
-            String slotId = scanScope == null || placement.exclusionId == null
-                ? null : scanScope + placement.exclusionId;
-            Set<String> legacySlotIds = scanScope == null || placement.legacyExclusionIds.isEmpty()
-                ? Set.of() : placement.legacyExclusionIds.stream()
-                    .map(id -> scanScope + id).collect(Collectors.toUnmodifiableSet());
+            String slotId = scanScope == null || placement.slotId == null ? null : scanScope + placement.slotId;
             ShoppingList.Room room = new ShoppingList.Room(placement.roomId, placement.roomName,
                 placement.roomFloor, placement.roomX, placement.roomY);
-            scan.add(new ScannedPlacement(placement.id, placement.location, placement.furniture, slotId,
-                legacySlotIds, room));
+            scan.add(new ScannedPlacement(placement.id, placement.location, placement.furniture, slotId, room));
             objectsBySlot.put(placement.id, placement.objects);
         }
         lastScan = List.copyOf(scan);
@@ -644,7 +636,6 @@ public class HouseUpgradesPlugin extends Plugin
         boolean showUpgrades = config.showUpgrades();
         boolean showReplacements = config.showReplacements();
         boolean showEmpty = config.showEmptyHotspots();
-        Set<String> excludedSlots = SlotExclusions.read(config.excludedSlots());
         ToIntFunction<Skill> otherLevels = skill -> evaluatedLevels.computeIfAbsent(skill, client::getBoostedSkillLevel);
         List<Highlight> result = new ArrayList<>();
         List<ShoppingList.Placement> plan = new ArrayList<>();
@@ -662,16 +653,12 @@ public class HouseUpgradesPlugin extends Plugin
                     : showUpgrades ? eligible.upgrades : eligible.replacements;
             }
             List<TileObject> objects = sceneObjects.get(placement.id);
-            boolean excluded = !excludedSlots.isEmpty() && (excludedSlots.contains(placement.slotId)
-                || !Collections.disjoint(excludedSlots, placement.legacySlotIds));
-            if (objects != null && !options.isEmpty() && !excluded)
+            if (objects != null && !options.isEmpty())
             {
-                String label = SlotExclusions.label(options.get(0).currentName, placement.location);
-                result.add(new Highlight(objects, options, placement.slotId, label, empty));
+                result.add(new Highlight(objects, options, placement.slotId, empty));
             }
             plan.add(new ShoppingList.Placement(placement.id, placement.furniture.rowId,
-                engine.installedTier(placement.furniture), placement.location, options, placement.slotId, excluded,
-                placement.room));
+                engine.installedTier(placement.furniture), placement.location, options, placement.slotId, placement.room));
         }
         if (catalog == currentCatalog)
         {
@@ -703,46 +690,6 @@ public class HouseUpgradesPlugin extends Plugin
         }
         return RuneScapeProfileType.getCurrent(client).name() + ":"
             + Long.toUnsignedString(accountHash, 36) + ":";
-    }
-
-    private void excludeFromMenu(String slotId, String label)
-    {
-        if (slotId != null && highlights.stream().anyMatch(highlight -> slotId.equals(highlight.slotId)))
-        {
-            excludeSlot(slotId, label);
-        }
-    }
-
-    private void excludeFromSidebar(ShoppingList.Entry entry)
-    {
-        if (entry.slotId == null)
-        {
-            return;
-        }
-        clientThread.invokeLater(() ->
-        {
-            PlanPublication current = publishedPlan;
-            if (catalog != null && current != null
-                && current.snapshot.placements.stream().anyMatch(row -> row.id.equals(entry.id)
-                    && Objects.equals(row.slotId, entry.slotId)))
-            {
-                excludeSlot(entry.slotId, SlotExclusions.label(entry.title, entry.location));
-            }
-        });
-    }
-
-    private void excludeSlot(String slotId, String label)
-    {
-        if (catalog == null)
-        {
-            return;
-        }
-        String previous = config.excludedSlots();
-        String updated = SlotExclusions.add(previous, slotId, label);
-        if (!Objects.equals(previous, updated))
-        {
-            configManager.setConfiguration(HouseUpgradesConfig.GROUP, HouseUpgradesConfig.EXCLUDED_SLOTS, updated);
-        }
     }
 
     private String materialName(int itemId)
@@ -796,7 +743,7 @@ public class HouseUpgradesPlugin extends Plugin
                     refresh();
                 }
                 ShoppingList.Entry entry = activePlanEntry(requested.slotId);
-                if (entry == null || entry.excluded || !entry.id.equals(requested.id)
+                if (entry == null || !entry.id.equals(requested.id)
                     || !Objects.equals(entry.selectedTargetRowId, requested.selectedTargetRowId))
                 {
                     return;
@@ -947,17 +894,15 @@ public class HouseUpgradesPlugin extends Plugin
         final String location;
         final FurnitureCatalog.Placement furniture;
         final String slotId;
-        final Set<String> legacySlotIds;
         final ShoppingList.Room room;
 
         private ScannedPlacement(String id, String location, FurnitureCatalog.Placement furniture, String slotId,
-            Set<String> legacySlotIds, ShoppingList.Room room)
+            ShoppingList.Room room)
         {
             this.id = id;
             this.location = location;
             this.furniture = furniture;
             this.slotId = slotId;
-            this.legacySlotIds = legacySlotIds;
             this.room = room;
         }
     }
@@ -969,10 +914,8 @@ public class HouseUpgradesPlugin extends Plugin
         final boolean hasUpgrade;
         final boolean empty;
         final String slotId;
-        final String label;
 
-        private Highlight(List<TileObject> objects, List<UpgradeOption> options, String slotId, String label,
-            boolean empty)
+        private Highlight(List<TileObject> objects, List<UpgradeOption> options, String slotId, boolean empty)
         {
             this.objects = List.copyOf(objects);
             this.options = List.copyOf(options);
@@ -987,7 +930,6 @@ public class HouseUpgradesPlugin extends Plugin
             }
             this.hasUpgrade = hasDirectUpgrade;
             this.slotId = slotId;
-            this.label = label;
             this.empty = empty;
         }
     }

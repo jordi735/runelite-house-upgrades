@@ -324,18 +324,17 @@ final class ShoppingList
         final String location;
         final List<UpgradeOption> options;
         final String slotId;
-        final boolean excluded;
         final Room room;
         private final int priority;
 
         Placement(String id, int installedRowId, String location, List<UpgradeOption> options,
-            String slotId, boolean excluded, Room room)
+            String slotId, Room room)
         {
-            this(id, installedRowId, installedRowId, location, options, slotId, excluded, room);
+            this(id, installedRowId, installedRowId, location, options, slotId, room);
         }
 
         Placement(String id, int installedRowId, int installedTier, String location, List<UpgradeOption> options,
-            String slotId, boolean excluded, Room room)
+            String slotId, Room room)
         {
             this.id = id;
             this.installedRowId = installedRowId;
@@ -343,7 +342,6 @@ final class ShoppingList
             this.location = location;
             this.options = List.copyOf(options);
             this.slotId = slotId;
-            this.excluded = excluded;
             this.room = room;
             priority = placementPriority(installedRowId, this.options);
         }
@@ -362,7 +360,6 @@ final class ShoppingList
         private boolean sameMetadata(Placement other)
         {
             return this == other || (installedRowId == other.installedRowId && installedTier == other.installedTier
-                && excluded == other.excluded
                 && id.equals(other.id) && location.equals(other.location)
                 && Objects.equals(slotId, other.slotId) && room.equals(other.room));
         }
@@ -370,7 +367,7 @@ final class ShoppingList
         @Override
         public int hashCode()
         {
-            return Objects.hash(id, installedRowId, installedTier, location, options, slotId, excluded, room);
+            return Objects.hash(id, installedRowId, installedTier, location, options, slotId, room);
         }
     }
 
@@ -442,7 +439,7 @@ final class ShoppingList
                 entryPlacement = placement;
                 entryGeneration = generation;
                 entry = new Entry(generation + "/" + placement.id, placement.options.get(0).currentName,
-                    placement.location, options, selectedTargetRowId, placement.slotId, placement.excluded);
+                    placement.location, options, selectedTargetRowId, placement.slotId);
             }
             return entry;
         }
@@ -546,10 +543,9 @@ final class ShoppingList
         final List<Option> options;
         final Integer selectedTargetRowId;
         final String slotId;
-        final boolean excluded;
 
         private Entry(String id, String title, String location, List<Option> options,
-            Integer selectedTargetRowId, String slotId, boolean excluded)
+            Integer selectedTargetRowId, String slotId)
         {
             this.id = id;
             this.title = title;
@@ -557,7 +553,6 @@ final class ShoppingList
             this.options = options;
             this.selectedTargetRowId = selectedTargetRowId;
             this.slotId = slotId;
-            this.excluded = excluded;
         }
 
         @Override
@@ -568,7 +563,7 @@ final class ShoppingList
                 return false;
             }
             Entry other = (Entry) object;
-            return excluded == other.excluded && id.equals(other.id) && title.equals(other.title)
+            return id.equals(other.id) && title.equals(other.title)
                 && location.equals(other.location) && options.equals(other.options)
                 && Objects.equals(selectedTargetRowId, other.selectedTargetRowId)
                 && Objects.equals(slotId, other.slotId);
@@ -577,7 +572,7 @@ final class ShoppingList
         @Override
         public int hashCode()
         {
-            return Objects.hash(id, title, location, options, selectedTargetRowId, slotId, excluded);
+            return Objects.hash(id, title, location, options, selectedTargetRowId, slotId);
         }
     }
 

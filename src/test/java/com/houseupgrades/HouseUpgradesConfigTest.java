@@ -36,8 +36,7 @@ public class HouseUpgradesConfigTest
             Map.entry("includeMarbleBlock", HouseUpgradesConfig.MATERIALS_AND_UNLOCKS),
             Map.entry("includeCondensedGold", HouseUpgradesConfig.MATERIALS_AND_UNLOCKS),
             Map.entry("includeMagicStone", HouseUpgradesConfig.MATERIALS_AND_UNLOCKS),
-            Map.entry("showEventRewards", HouseUpgradesConfig.MATERIALS_AND_UNLOCKS),
-            Map.entry("excludedSlots", HouseUpgradesConfig.HIDDEN_HIGHLIGHTS)), sections);
+            Map.entry("showEventRewards", HouseUpgradesConfig.MATERIALS_AND_UNLOCKS)), sections);
 
         Map<String, Boolean> closed = new HashMap<>();
         for (Field field : HouseUpgradesConfig.class.getDeclaredFields())
@@ -48,8 +47,7 @@ public class HouseUpgradesConfigTest
                 closed.put(section.name(), section.closedByDefault());
             }
         }
-        assertEquals(Map.of("Visibility", false, "Construction boosts", false, "Materials and unlocks", false,
-            "Hidden highlights", true), closed);
+        assertEquals(Map.of("Visibility", false, "Construction boosts", false, "Materials and unlocks", false), closed);
     }
 
     @Test

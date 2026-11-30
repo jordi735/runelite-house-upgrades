@@ -13,7 +13,6 @@ public interface HouseUpgradesConfig extends Config
     String SHOW_UPGRADES = "showUpgrades";
     String SHOW_REPLACEMENTS = "showReplacements";
     String SHOW_EMPTY_SLOTS = "showEmptyHotspots";
-    String EXCLUDED_SLOTS = "excludedSlots";
 
     @ConfigSection(
         name = "Visibility",
@@ -35,14 +34,6 @@ public interface HouseUpgradesConfig extends Config
         position = 2
     )
     String MATERIALS_AND_UNLOCKS = "materialsAndUnlocks";
-
-    @ConfigSection(
-        name = "Hidden highlights",
-        description = "Manage slots hidden from the in-game highlights",
-        position = 3,
-        closedByDefault = true
-    )
-    String HIDDEN_HIGHLIGHTS = "hiddenHighlights";
 
     @ConfigItem(
         keyName = SHOW_UPGRADES,
@@ -163,17 +154,5 @@ public interface HouseUpgradesConfig extends Config
     default boolean showEventRewards()
     {
         return false;
-    }
-
-    @ConfigItem(
-        keyName = EXCLUDED_SLOTS,
-        name = "Excluded slots",
-        description = "Furniture slots excluded from POH highlights. Delete a line to restore its highlight.",
-        position = 0,
-        section = HIDDEN_HIGHLIGHTS
-    )
-    default String excludedSlots()
-    {
-        return "";
     }
 }

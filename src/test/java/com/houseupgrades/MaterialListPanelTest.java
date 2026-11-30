@@ -81,7 +81,7 @@ public class MaterialListPanelTest
             List.of(new UpgradeOption.Step(1, "Chair", 1, true)), requirements);
         ShoppingList.Room room = new ShoppingList.Room("room", "Room", 0, 0, 0);
         ShoppingList.Placement placement = new ShoppingList.Placement("slot", 0, "Room", List.of(option),
-            "slot", false, room);
+            "slot", room);
         ShoppingList shopping = new ShoppingList();
         shopping.updateInventory(stock);
         ShoppingList.Snapshot snapshot = shopping.update(1, true, List.of(placement), names::get);

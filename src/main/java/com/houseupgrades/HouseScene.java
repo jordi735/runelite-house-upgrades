@@ -546,7 +546,7 @@ final class HouseScene
                 FurnitureCatalog.Placement match = row == null ? null : VIEWER_THRONE_FLOOR_PLACEMENTS.get(row);
                 if (match != null)
                 {
-                    String id = exclusionId(object, position, room, roomChunk, THRONE_FLOOR, true, 0);
+                    String id = stableSlotId(object, position, room, roomChunk, THRONE_FLOOR, true, 0);
                     FurniturePlacement placement = viewerPlacements.computeIfAbsent(id, key ->
                         new FurniturePlacement(key, key, room, houseGrid, position, plane, 0, match));
                     placement.add(object, match);
@@ -575,8 +575,8 @@ final class HouseScene
                 part = multipartSlot(hotspot, template);
             }
             boolean groupByRoom = match.groupByRoom || singleHotspot || hotspot == THRONE_FLOOR;
-            String exclusionId = exclusionId(object, position, room, roomChunk, hotspot, groupByRoom, part);
-            String id = exclusionId != null ? exclusionId
+            String slotId = stableSlotId(object, position, room, roomChunk, hotspot, groupByRoom, part);
+            String id = slotId != null ? slotId
                 : placementId(plane, position.getSceneX(), position.getSceneY(), hotspot, groupByRoom, part);
             if (conflictingSlots.contains(id))
             {
@@ -602,24 +602,10 @@ final class HouseScene
             }
             if (placement == null)
             {
-                placement = new FurniturePlacement(id, exclusionId, room, houseGrid, position, plane, part, match);
+                placement = new FurniturePlacement(id, slotId, room, houseGrid, position, plane, part, match);
                 placements.put(id, placement);
             }
             placement.add(object, match);
-            int oldHotspot = legacyHotspot(hotspot);
-            boolean oldFlowerMapping = oldHotspot != hotspot && (match.rowId == 0
-                || matches.stream().anyMatch(candidate -> candidate.hotspotId == oldHotspot
-                    && candidate.rowId == match.rowId && candidate.roomId == match.roomId));
-            if (oldFlowerMapping || part > 0 && hotspot != PohHotspot.Row.GARDEN_BENCH_HOTSPOT)
-            {
-                int legacyHotspot = oldFlowerMapping ? oldHotspot : hotspot;
-                boolean oldRoomScope = oldFlowerMapping && room != null && room.singleHotspots.contains(legacyHotspot);
-                String legacyId = exclusionId(object, position, room, roomChunk, legacyHotspot, oldRoomScope, 0);
-                if (legacyId != null && !legacyId.equals(exclusionId))
-                {
-                    placement.legacyExclusionIds.add(legacyId);
-                }
-            }
         }
 
         // Native placements take priority, including an empty floor or two conflicting native objects.
@@ -680,19 +666,6 @@ final class HouseScene
         }
     }
 
-    private static int legacyHotspot(int hotspot)
-    {
-        if (hotspot == PohHotspot.Row.FLOWER_1_HOTSPOT)
-        {
-            return PohHotspot.Row.FLOWER_1_NOEXTRAS_HOTSPOT;
-        }
-        if (hotspot == PohHotspot.Row.FLOWER_2_HOTSPOT)
-        {
-            return PohHotspot.Row.FLOWER_2_NOEXTRAS_HOTSPOT;
-        }
-        return hotspot;
-    }
-
     static String placementId(int plane, int x, int y, int hotspot, boolean groupByRoom, int part)
     {
         if (groupByRoom || part > 0)
@@ -702,7 +675,7 @@ final class HouseScene
         return "tile:" + plane + ":" + x + ":" + y + ":" + hotspot;
     }
 
-    private String exclusionId(TileObject object, LocalPoint anchor, Room room, int chunk,
+    private String stableSlotId(TileObject object, LocalPoint anchor, Room room, int chunk,
         int hotspot, boolean groupByRoom, int part)
     {
         if (houseGrid == null || room == null)
@@ -949,22 +922,21 @@ final class HouseScene
     static final class FurniturePlacement
     {
         final String id;
-        final String exclusionId;
+        final String slotId;
         final String location;
         final String roomId;
         final String roomName;
         final int roomFloor;
         final int roomX;
         final int roomY;
-        final Set<String> legacyExclusionIds = new HashSet<>();
         FurnitureCatalog.Placement furniture;
         final List<TileObject> objects = new ArrayList<>();
 
-        private FurniturePlacement(String id, String exclusionId, Room room, HouseGrid grid, LocalPoint position,
+        private FurniturePlacement(String id, String slotId, Room room, HouseGrid grid, LocalPoint position,
             int plane, int part, FurnitureCatalog.Placement furniture)
         {
             this.id = id;
-            this.exclusionId = exclusionId;
+            this.slotId = slotId;
             this.furniture = furniture;
 
             roomX = (position.getSceneX() >> 3) - (grid == null ? 0 : grid.originX);

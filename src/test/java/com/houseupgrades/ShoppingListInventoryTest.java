@@ -185,7 +185,7 @@ public class ShoppingListInventoryTest
 
     private static ShoppingList.Placement bench(String id)
     {
-        return new ShoppingList.Placement(id, 5580, "Dining room", List.of(OPTION), "slot:" + id, false, ROOM);
+        return new ShoppingList.Placement(id, 5580, "Dining room", List.of(OPTION), "slot:" + id, ROOM);
     }
 
     private static ShoppingList.Material recipeMaterial(ShoppingList.Entry entry)
