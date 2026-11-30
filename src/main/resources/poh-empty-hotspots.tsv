@@ -1,0 +1,238 @@
+objectId	hotspotId	groupByRoom	roomId	name
+4515	6030	false	0	Chair space
+4516	6030	false	0	Chair space
+4517	6030	false	0	Chair space
+4518	6031	true	0	Rug space
+4519	6031	true	0	Rug space
+4520	6031	true	0	Rug space
+4521	6032	true	0	Bookcase space
+4522	6032	true	0	Bookcase space
+4523	6033	false	0	Fireplace space
+4524	6034	true	0	Curtain space
+13728	6076	true	0	Window space
+13729	6076	true	0	Window space
+13730	6076	true	0	Window space
+13731	6076	true	0	Window space
+13732	6076	true	0	Window space
+13733	6076	true	0	Window space
+15256	6106	false	0	Treasure space
+15257	6100	false	0	Monster space
+15259	6047	true	0	Decoration space
+15260	6050	false	0	Bed space
+15261	6051	false	0	Wardrobe space
+15262	6052	false	0	Dresser space
+15263	6034	true	0	Curtain space
+15264	6031	true	0	Rug space
+15265	6031	true	0	Rug space
+15266	6031	true	0	Rug space
+15267	6033	false	0	Fireplace space
+15268	6053	false	0	Corner space
+15269	6073	false	0	Icon space
+15270	6074	false	0	Altar space
+15271	6075	true	0	Lamp space
+15272	6031	true	0	Rug space
+15273	6031	true	0	Rug space
+15274	6031	true	0	Rug space
+15275	6077	true	0	Statue space
+15276	6078	false	0	Musical space
+15277	6059	true	0	Combat ring space
+15278	6059	true	0	Combat ring space
+15279	6059	true	0	Combat ring space
+15280	6059	true	0	Combat ring space
+15281	6059	true	0	Combat ring space
+15282	6059	true	0	Combat ring space
+15283	6059	true	0	Combat ring space
+15284	6059	true	0	Combat ring space
+15285	6059	true	0	Combat ring space
+15286	6059	true	0	Combat ring space
+15287	6059	true	0	Combat ring space
+15288	6059	true	0	Combat ring space
+15289	6059	true	0	Combat ring space
+15290	6059	true	0	Combat ring space
+15291	6059	true	0	Combat ring space
+15292	6059	true	0	Combat ring space
+15293	6059	true	0	Combat ring space
+15294	6059	true	0	Combat ring space
+15295	6059	true	0	Combat ring space
+15296	6060	false	0	Storage space
+15297	6046	true	0	Decoration space
+15298	6043	false	0	Table space
+15299	6044	false	0	Seating space
+15300	6044	false	0	Seating space
+15301	6033	false	0	Fireplace space
+15302	6034	true	0	Curtain space
+15303	6046	true	0	Decoration space
+15304	6049	false	0	Bell pull space
+15323	6099	false	0	Guard space
+15324	6104	false	0	Trap space
+15325	6104	false	0	Trap space
+15326	6105	false	0	Door space
+15327	6105	false	0	Door space
+15328	6105	false	0	Door space
+15329	6105	false	0	Door space
+15330	6101	true	0	Lighting space
+15331	6103	true	0	Decoration space
+15332	6062	true	0	Rug or staircase space
+15333	6062	true	0	Rug or staircase space
+15334	6062	true	0	Rug or staircase space
+15335	6062	true	0	Rug or staircase space
+15336	6099	false	0	Guard space
+15337	6099	false	0	Guard space
+15338	6105	false	0	Door space
+15339	6105	false	0	Door space
+15340	6101	true	0	Lighting space
+15341	6103	true	0	Decoration space
+15342	6054	false	0	Game space
+15343	6055	false	0	Prize chest space
+15344	6056	false	0	Stone space
+15345	6057	false	0	Elemental balance space
+15346	6058	false	0	Ranging game space
+15347	6097	true	0	Floor space
+15348	6097	true	0	Floor space
+15349	6097	true	0	Floor space
+15350	6097	true	0	Floor space
+15351	6097	true	0	Floor space
+15352	6098	true	0	Prison space
+15353	6098	true	0	Prison space
+15354	6099	false	0	Guard space
+15355	6101	true	0	Lighting space
+15356	6102	false	0	Ladder space
+15361	6107	false	0	Centrepiece space
+15362	6109	false	0	Big Tree space
+15363	6109	false	0	Tree space
+15364	6110	false	0	Big Plant space 1
+15365	6111	false	0	Big Plant space 2
+15366	6112	false	0	Small Plant space 1
+15367	6113	false	0	Small Plant space 2
+15368	6108	false	0	Centrepiece space
+15369	6115	true	0	Fencing
+15370	6116	true	0	Hedging
+15371	6116	true	0	Hedging
+15372	6116	true	0	Hedging
+15373	6117	true	0	Big plant
+15374	6118	true	0	Big plant 2
+15375	6119	true	0	Small plant
+15376	6120	true	0	Small plant 2
+15377	6062	true	0	Rug or staircase space
+15378	6062	true	0	Rug or staircase space
+15379	6062	true	0	Rug or staircase space
+15380	6062	true	0	Rug or staircase space
+15381	6062	true	0	Rug or staircase space
+15382	6063	false	0	Head trophy space
+15383	6064	false	0	Fishing trophy space
+15384	6065	false	0	Armour space
+15385	6066	false	0	Armour space
+15386	6067	false	0	Rune case space
+15387	6062	true	0	Rug or staircase space
+15388	6062	true	0	Rug or staircase space
+15389	6062	true	0	Rug or staircase space
+15390	6062	true	0	Rug or staircase space
+15391	6062	true	0	Rug or staircase space
+15392	6068	false	0	Portrait space
+15393	6069	false	0	Landscape space
+15394	6070	false	0	Guild trophy space
+15395	6071	false	0	Sword space
+15396	6072	false	0	Map space
+15397	6032	true	0	Bookcase space
+15398	6035	false	0	Stove space
+15399	6036	true	0	Shelf space
+15400	6036	true	0	Shelf space
+15401	6037	false	0	Barrel space
+15402	6038	false	0	Cat basket space
+15403	6039	false	0	Larder space
+15404	6040	false	0	Sink space
+15405	6041	false	0	Table space
+15406	6089	false	0	Portal space
+15407	6089	false	0	Portal space
+15408	6089	false	0	Portal space
+15409	6090	false	0	Centrepiece space
+15420	6084	false	0	Lectern space
+15421	6085	false	0	Globe space
+15422	6086	false	0	Crystal ball space
+15423	6087	true	0	Wall chart space
+15424	6088	false	0	Telescope space
+15425	6032	true	0	Bookcase space
+15426	6093	true	0	Throne space
+15427	6094	true	0	Floor space
+15428	6094	true	0	Floor space
+15429	6094	true	0	Floor space
+15430	6094	true	0	Floor space
+15431	6094	true	0	Floor space
+15432	6094	true	0	Floor space
+15433	6048	true	0	Decoration space
+15434	6048	true	0	Decoration space
+15435	6095	false	0	Lever space
+15436	6045	false	0	Seating space
+15437	6045	false	0	Seating space
+15438	6096	false	0	Trapdoor space
+15439	6079	false	0	Workbench space
+15441	6080	false	0	Clockmaking space
+15443	6081	true	0	Tool space
+15444	6081	true	0	Tool space
+15445	6081	true	0	Tool space
+15446	6081	true	0	Tool space
+15447	6081	true	0	Tool space
+15448	6082	false	0	Repair space
+15450	6083	false	0	Heraldry space
+18810	6121	false	0	Cape rack space
+18811	6122	false	0	Magic wardrobe space
+18812	6123	false	0	Toy box space
+18813	6124	false	0	Treasure chest space
+18814	6125	false	0	Fancy dress box space
+18815	6126	false	0	Armour case space
+26296	6127	false	0	Pet house space
+26833	6132	true	0	Habitat space
+26839	6132	true	0	Habitat space
+26845	6132	true	0	Habitat space
+26851	6132	true	0	Habitat space
+26857	6128	false	0	Scratching post space
+26861	6129	true	0	Arena space
+26865	6129	true	0	Arena space
+26867	6130	false	0	Pet list space
+26869	6131	false	0	Pet feeder space
+27070	6076	true	0	Window space
+27071	6094	true	0	Floor space
+29119	6114	false	0	Tip jar space
+29120	6133	false	0	Teleport space
+29121	6134	false	0	Topiary space
+29122	6135	false	0	Pool space
+29130	6136	false	0	Theme space
+29131	6137	true	0	Fence space
+29132	6137	true	0	Fence space
+29133	6137	true	0	Fence space
+29136	6138	false	0	Seating space
+29137	6138	false	0	Seating space
+29138	6138	false	0	Seating space
+29139	6138	false	0	Seating space
+29140	6139	false	0	Altar space
+29141	6140	false	0	Adventure log space
+29142	6141	false	0	Jewellery box space
+29143	6142	false	0	Boss lair space
+29144	6143	false	0	Display space
+29145	6144	false	0	Quest list space
+29335	6061	false	0	Combat dummy space
+33346	6091	false	0	Portal Nexus space
+33347	6031	true	0	Rug space
+33349	6031	true	0	Rug space
+33350	6031	true	0	Rug space
+33351	6034	true	0	Curtain space
+33352	6092	false	0	Amulet space
+33353	6092	false	0	Amulet space
+37438	6076	true	0	Window space
+37619	6076	true	0	Window space
+37620	6042	false	0	Spice Rack
+40770	6076	true	0	Window space
+41024	6145	false	0	Pedestal space
+41025	6145	false	0	Pedestal space
+41026	6145	false	0	Pedestal space
+41027	6147	false	0	Trophy case space
+41028	6148	false	0	Banner stand space
+41029	6149	false	0	Outfit stand space
+41030	6150	false	0	Statue space
+41031	6146	true	0	Rug space
+41032	6146	true	0	Rug space
+41033	6146	true	0	Rug space
+41034	6151	false	0	Accomplishment scroll space
+56141	6076	true	0	Window space
+56142	6076	true	0	Window space
+60660	6076	true	0	Window space

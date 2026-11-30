@@ -1,0 +1,207 @@
+package com.houseupgrades;
+
+import java.awt.Polygon;
+import java.awt.Rectangle;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import net.runelite.api.Client;
+import net.runelite.api.Point;
+import net.runelite.api.Skill;
+import net.runelite.api.TileObject;
+import net.runelite.api.WorldView;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
+import net.runelite.client.ui.overlay.tooltip.TooltipManager;
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class HouseUpgradesOverlayTest
+{
+    @Test
+    public void anExactModelClickboxTakesPriorityOverAnOverlappingFallbackTile() throws Exception
+    {
+        Client client = proxy(Client.class,
+            Map.of("getMouseCanvasPosition", new Point(50, 50), "isMenuOpen", false,
+                "getViewportWidth", 512, "getViewportHeight", 334,
+                "getViewportXOffset", 0, "getViewportYOffset", 0));
+        WorldView view = proxy(WorldView.class, Map.of("getPlane", 0));
+        Polygon tile = new Polygon(new int[]{40, 60, 60, 40}, new int[]{40, 40, 60, 60}, 4);
+        TileObject floor = proxy(TileObject.class, Map.of("getPlane", 0, "getWorldView", view,
+            "getCanvasTilePoly", tile));
+        TileObject chair = proxy(TileObject.class, Map.of("getPlane", 0, "getWorldView", view,
+            "getClickbox", new Rectangle(45, 45, 10, 10)));
+
+        Fixture fixture = new Fixture(client);
+        HouseUpgradesPlugin.Highlight fallback = highlight(floor, "Floor decoration");
+
+        fixture.render(List.of(fallback));
+        assertTrue(fixture.tooltip().startsWith("Floor decoration"));
+
+        fixture.render(List.of(fallback, highlight(chair, "Chair")));
+        assertTrue(fixture.tooltip().startsWith("Chair"));
+    }
+
+    @Test
+    public void visibleFurnitureDialogsSuppressOnlyTooltipsUnderTheirBounds() throws Exception
+    {
+        AtomicReference<Widget> dialog = new AtomicReference<>();
+        Client client = proxy(Client.class, (self, method, args) ->
+        {
+            switch (method.getName())
+            {
+                case "getMouseCanvasPosition":
+                    return new Point(50, 50);
+                case "isMenuOpen":
+                    return false;
+                case "getViewportWidth":
+                    return 512;
+                case "getViewportHeight":
+                    return 334;
+                case "getViewportXOffset":
+                case "getViewportYOffset":
+                    return 0;
+                case "getWidget":
+                    return args.length == 1 && (int) args[0] == InterfaceID.PohViewer.BOUNDARY ? dialog.get() : null;
+                default:
+                    return null;
+            }
+        });
+        WorldView view = proxy(WorldView.class, Map.of("getPlane", 0));
+        TileObject chair = proxy(TileObject.class, Map.of("getPlane", 0, "getWorldView", view,
+            "getClickbox", new Rectangle(45, 45, 10, 10)));
+        Fixture fixture = new Fixture(client);
+        List<HouseUpgradesPlugin.Highlight> highlights = List.of(highlight(chair, "Chair"));
+
+        dialog.set(proxy(Widget.class, Map.of("isHidden", false, "getBounds", new Rectangle(10, 10, 100, 100))));
+        fixture.render(highlights);
+        assertTrue(fixture.tooltips.getTooltips().isEmpty());
+
+        dialog.set(proxy(Widget.class, Map.of("isHidden", false, "getBounds", new Rectangle(60, 60, 100, 100))));
+        fixture.render(highlights);
+        assertTrue(fixture.tooltip().startsWith("Chair"));
+
+        dialog.set(proxy(Widget.class, Map.of("isHidden", true, "getBounds", new Rectangle(10, 10, 100, 100))));
+        fixture.render(highlights);
+        assertTrue(fixture.tooltip().startsWith("Chair"));
+    }
+
+    @Test
+    public void aMouseOutsideTheViewportSkipsFurnitureClickboxProjections() throws Exception
+    {
+        AtomicReference<Point> mouse = new AtomicReference<>(new Point(-1, -1));
+        Client client = proxy(Client.class, (self, method, args) ->
+        {
+            switch (method.getName())
+            {
+                case "getMouseCanvasPosition":
+                    return mouse.get();
+                case "isMenuOpen":
+                    return false;
+                case "getViewportWidth":
+                    return 512;
+                case "getViewportHeight":
+                    return 334;
+                case "getViewportXOffset":
+                case "getViewportYOffset":
+                    return 0;
+                default:
+                    return null;
+            }
+        });
+        AtomicInteger projections = new AtomicInteger();
+        WorldView view = proxy(WorldView.class, Map.of("getPlane", 0));
+        TileObject outlined = proxy(TileObject.class, (self, method, args) ->
+        {
+            switch (method.getName())
+            {
+                case "getPlane":
+                    return 0;
+                case "getWorldView":
+                    return view;
+                case "getClickbox":
+                    projections.incrementAndGet();
+                    return new Rectangle(45, 45, 10, 10);
+                default:
+                    return null;
+            }
+        });
+        List<HouseUpgradesPlugin.Highlight> highlights = new ArrayList<>();
+        for (int position = 0; position < 100; position++)
+        {
+            highlights.add(highlight(outlined, "Chair"));
+        }
+        Fixture fixture = new Fixture(client);
+
+        fixture.render(highlights);
+        assertEquals(0, projections.get());
+        mouse.set(new Point(600, 50));
+        fixture.render(highlights);
+        assertEquals(0, projections.get());
+
+        mouse.set(new Point(50, 50));
+        fixture.render(highlights);
+        assertEquals(1, projections.get());
+        assertTrue(fixture.tooltip().startsWith("Chair"));
+    }
+
+    private static final class Fixture
+    {
+        final TooltipManager tooltips = new TooltipManager();
+        final HouseUpgradesPlugin plugin = new HouseUpgradesPlugin();
+        final Field highlights;
+        final HouseUpgradesOverlay overlay;
+
+        Fixture(Client client) throws Exception
+        {
+            highlights = HouseUpgradesPlugin.class.getDeclaredField("highlights");
+            highlights.setAccessible(true);
+            Constructor<ModelOutlineRenderer> renderer = ModelOutlineRenderer.class.getDeclaredConstructor(Client.class);
+            renderer.setAccessible(true);
+            overlay = new HouseUpgradesOverlay(client, plugin, renderer.newInstance(client), tooltips);
+        }
+
+        void render(List<HouseUpgradesPlugin.Highlight> highlights) throws IllegalAccessException
+        {
+            this.highlights.set(plugin, highlights);
+            tooltips.clear();
+            overlay.render(null);
+        }
+
+        String tooltip()
+        {
+            return tooltips.getTooltips().get(0).getText();
+        }
+    }
+
+    private static HouseUpgradesPlugin.Highlight highlight(TileObject object, String name) throws Exception
+    {
+        Constructor<HouseUpgradesPlugin.Highlight> constructor = HouseUpgradesPlugin.Highlight.class
+            .getDeclaredConstructor(List.class, List.class, String.class, String.class, boolean.class);
+        constructor.setAccessible(true);
+        UpgradeEngine.Recipe recipe = new UpgradeEngine.Recipe(1, "Upgrade", Map.of(Skill.CONSTRUCTION, 10),
+            Map.of(), -1, List.of(), false);
+        UpgradeOption option = new UpgradeOption(name, recipe, false, false, false, "", List.of(), Map.of());
+        return constructor.newInstance(List.of(object), List.of(option), name, name, false);
+    }
+
+    private static <T> T proxy(Class<T> type, Map<String, Object> values)
+    {
+        return proxy(type, (self, method, args) -> values.get(method.getName()));
+    }
+
+    private static <T> T proxy(Class<T> type, InvocationHandler handler)
+    {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+            handler));
+    }
+}
