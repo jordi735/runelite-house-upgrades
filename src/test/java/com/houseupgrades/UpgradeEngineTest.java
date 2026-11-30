@@ -195,61 +195,6 @@ public class UpgradeEngineTest
     }
 
     @Test
-    public void mountedBasiliskKeepsItsTrophyThroughBothPlaqueUpgrades()
-    {
-        int hotspot = 6063;
-        int teak = 5666;
-        int mahogany = 5667;
-        int gilded = 5668;
-        List<Integer> hotspotRows = List.of(5660, 5663, teak, 5669, 5671, 5673, 5674, 5675, 5676,
-            5661, 5664, mahogany, 5662, 5665, gilded, 5670, 5672, 5655, 5656, 5658);
-        UpgradeEngine engine = new UpgradeEngine(Map.of(hotspot, hotspotRows),
-            List.of(recipe(teak, "Basilisk head", 38, Map.of(), -1, List.of(), true),
-                recipe(mahogany, "Basilisk head", 58, Map.of(ItemID.PLANK_MAHOGANY, 2), -1, List.of(3), true),
-                recipe(gilded, "Basilisk head", 78, Map.of(ItemID.GOLD_LEAF, 2), -1, List.of(15), true)),
-            List.of(rule(hotspot, teak, "trophy-basilisk", true, false),
-                rule(hotspot, mahogany, "trophy-basilisk", true, false),
-                rule(hotspot, gilded, "trophy-basilisk", true, false)));
-        List<UpgradeOption> options = engine.options(placement(hotspot, teak, false), 78, NO_OTHER_LEVELS,
-            false, 0, false, Set.of(), false);
-        assertEquals(Set.of(mahogany, gilded), targetRows(options));
-        UpgradeOption plan = target(options, gilded);
-        assertFalse(plan.replacement);
-        assertEquals(List.of(mahogany, gilded), stepRows(plan));
-        assertEquals(Map.of(ItemID.PLANK_MAHOGANY, 2, ItemID.GOLD_LEAF, 2), plan.materials);
-        assertEquals(Set.of(mahogany), targetRows(engine.options(placement(hotspot, teak, false), 78,
-            NO_OTHER_LEVELS, false, 0, false, Set.of(ItemID.GOLD_LEAF), false)));
-    }
-
-    @Test
-    public void swordfishPlaqueUpgradesFromSwordfishWithoutReplacingHarpoonfish()
-    {
-        int hotspot = 6064;
-        int teakSwordfish = 5685;
-        int mahoganySwordfish = 5686;
-        int teakHarpoonfish = 5688;
-        int mahoganyHarpoonfish = 5689;
-        List<Integer> hotspotRows = List.of(5682, teakSwordfish, 5687, teakHarpoonfish, 5677, 5678, 5680,
-            5683, 5684, mahoganySwordfish, mahoganyHarpoonfish);
-        Map<Integer, Integer> materials = Map.of(ItemID.PLANK_MAHOGANY, 2);
-        UpgradeEngine engine = new UpgradeEngine(Map.of(hotspot, hotspotRows),
-            List.of(recipe(teakSwordfish, "Mounted Swordfish", 56, Map.of(), -1, List.of(), true),
-                recipe(mahoganySwordfish, "Mounted Swordfish", 76, materials, -1, List.of(4), true),
-                recipe(teakHarpoonfish, "Mounted Harpoonfish", 66, Map.of(), -1, List.of(), true),
-                recipe(mahoganyHarpoonfish, "Mounted Harpoonfish", 76, materials, -1, List.of(4), true)),
-            List.of(rule(hotspot, teakSwordfish, "trophy-swordfish", true, false),
-                rule(hotspot, mahoganySwordfish, "trophy-swordfish", true, false),
-                rule(hotspot, teakHarpoonfish, "trophy-harpoonfish", true, false),
-                rule(hotspot, mahoganyHarpoonfish, "trophy-harpoonfish", true, false)));
-        List<UpgradeOption> swordfish = engine.options(placement(hotspot, teakSwordfish, false), 76,
-            NO_OTHER_LEVELS, false, 0, false, Set.of(), false);
-        assertEquals(Set.of(mahoganySwordfish), targetRows(swordfish));
-        assertEquals(materials, swordfish.get(0).materials);
-        assertEquals(Set.of(mahoganyHarpoonfish), targetRows(engine.options(placement(hotspot, teakHarpoonfish, false),
-            76, NO_OTHER_LEVELS, false, 0, true, Set.of(), false)));
-    }
-
-    @Test
     public void naturalTeleportRequiresItsOtherSkillAndDoesNotUseTheSawBoost()
     {
         int hotspot = 4;

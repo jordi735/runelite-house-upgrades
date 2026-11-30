@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import bz2
 import gzip
+import json
 from pathlib import Path
 import re
 from urllib.request import urlopen
@@ -35,6 +36,11 @@ ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / "src/main/resources"
 SYMBOLS = re.compile(r"public static final int (\w+) = (\d+);")
 POH_ATLAS_REGIONS = (7534, 7535, 7790, 7791, 8046, 8047, 8302, 8303)
+TEST_HOTSPOTS = (
+    6063, 6064,  # Skill Hall trophies
+    6094, 6097,  # Throne Room floor and Oubliette floor
+    6132, 6142,  # Menagerie habitats and Boss lair display
+)
 
 
 def fetch(url):
@@ -487,6 +493,15 @@ def add_recipe_overrides(furniture, hotspots, row_to_hotspots):
             raise ValueError(f"Installed alias must point to a canonical row: {row_id} -> {installed_row}")
 
 
+def recipe_test_fixture(furniture, hotspots):
+    rows = {}
+    for hotspot in TEST_HOTSPOTS:
+        rows[hotspot] = (112, hotspots[hotspot])
+        for row in column(hotspots[hotspot], 0):
+            rows[row] = (110, furniture[row])
+    return "{\n" + ",\n".join(f'  "{row}": {json.dumps(data)}' for row, data in sorted(rows.items())) + "\n}\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare generated data to checked-in files")
@@ -612,10 +627,18 @@ def main():
         " The planner corrects the published source ordinals for gilded Basilisk and mahogany Swordfish.",
         " Their same-species source objects have an Upgrade action, consistent with",
         " [Jagex's description of trophy upgrades](https://secure.runescape.com/m=news/game-jam-poh-improvements?oldschool=1).",
-        " The server behavior for these two corrections has no in-game verification.\n",
-        "\n## Superior Garden theme boosts\n\n",
+        " Mod Ash's [trophy rework proposal](https://secure.runescape.com/m=news/game-jam-vi---october-2024?oldschool=1)",
+        " specifically describes upgrading a display with a Basilisk mounted and extending that behavior to fish.",
+        " Offline tests replay both routes with the pinned recipe data. The exact server interactions remain unobserved.\n",
+        "\n## Crystal saw boosts\n\n",
         "Zen, Otherworldly, and Volcanic themes use the watering can and do not receive the crystal saw boost.",
-        " [Construction Expansion release](https://secure.runescape.com/m=news/the-construction-expansion?oldschool=1)\n",
+        " [Construction Expansion release](https://secure.runescape.com/m=news/the-construction-expansion?oldschool=1)\n\n",
+        "The Boss lair display uses a saw. The planner includes the crystal saw boost for the display.",
+        " A live build with the boost still needs verification.",
+        " [Boss lair display](https://oldschool.runescape.wiki/w/Boss_lair_display)\n\n",
+        "Menagerie habitats and the Oubliette's Rocnar use their listed levels plus the configured visible boost.",
+        " [Menagerie habitats](https://oldschool.runescape.wiki/w/Menagerie#Habitat)",
+        " · [Construction experience table](https://oldschool.runescape.wiki/w/Construction/Experience_table)\n",
         "\n## Recipes requiring an event reward\n\n",
         "The rule follows the consumed item. Installed skins retain their ordinary tier where applicable.",
         " The Raging Echoes scrying pool shares the game label of the ordinary pool.",
@@ -634,6 +657,9 @@ def main():
         "\n## Scene mapping evidence\n\n",
         *[f"- {description}: {count}\n" for description, count in sorted(Counter(reason[i] for i in {line[0] for line in catalog}).items())],
         "\n## Recipe pairs without an installed object mapping\n\n",
+        "The House Viewer supplies the installed Throne Room floor even when the scene uses a shared object.",
+        " The plugin accepts this data when the complete viewer layout matches the active house.",
+        " [House Viewer room script](https://github.com/runelite/cs2-scripts/blob/master/scripts/%5Bclientscript%2Cpoh_viewer_setroom%5D.cs2)\n\n",
         "| Hotspot | Recipe row | Furniture | Reason |\n| --- | --- | --- | --- |\n",
         *[
             f"| {hotspot} | {row} | {first(furniture[row], 1, '')} | "
@@ -670,6 +696,7 @@ def main():
         RESOURCES / "poh-empty-hotspots.tsv": tsv(
             ("objectId", "hotspotId", "groupByRoom", "roomId", "name"), empty_catalog
         ),
+        ROOT / "src/test/resources/poh-recipe-fixture.json": recipe_test_fixture(furniture, hotspots),
         ROOT / "tools/catalog-audit.md": "".join(report),
     }
     changed = []

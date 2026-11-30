@@ -342,7 +342,7 @@ hotspotId	rowId	progression	sawEligible	offerReplacement	eventRewardRequired	ins
 6097	5830	default	true	true	false	5830
 6097	5831	default	true	true	false	5831
 6097	5832	default	true	true	false	5832
-6097	5833	default	true	true	false	5833
+6097	5833	default	false	true	false	5833
 6098	5834	default	true	true	false	5834
 6098	5835	default	true	true	false	5835
 6098	5836	default	true	true	false	5836
@@ -501,11 +501,11 @@ hotspotId	rowId	progression	sawEligible	offerReplacement	eventRewardRequired	ins
 6131	5962	default	true	true	false	5962
 6131	5963	default	true	true	false	5963
 6131	5964	default	true	true	false	5964
-6132	5965	default	true	true	false	5965
-6132	5966	default	true	true	false	5966
-6132	5967	default	true	true	false	5967
-6132	5968	default	true	true	false	5968
-6132	5969	default	true	true	false	5969
+6132	5965	default	false	true	false	5965
+6132	5966	default	false	true	false	5966
+6132	5967	default	false	true	false	5967
+6132	5968	default	false	true	false	5968
+6132	5969	default	false	true	false	5969
 6133	5970	garden-teleport	false	true	false	5970
 6133	5971	garden-teleport	false	true	false	5971
 6133	5972	garden-teleport	false	true	false	5972
@@ -540,7 +540,7 @@ hotspotId	rowId	progression	sawEligible	offerReplacement	eventRewardRequired	ins
 6141	6000	default	true	true	false	6000
 6141	6001	default	true	false	false	6001
 6141	6002	default	true	false	false	6002
-6142	6003	default	false	true	false	6003
+6142	6003	default	true	true	false	6003
 6143	6004	default	true	true	false	6004
 6143	6005	default	true	true	false	6005
 6143	6006	default	true	true	false	6006

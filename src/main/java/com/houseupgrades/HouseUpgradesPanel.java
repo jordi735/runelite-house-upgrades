@@ -349,12 +349,28 @@ final class HouseUpgradesPanel extends PluginPanel
         {
             ShoppingList.Option before = previous.get(i);
             ShoppingList.Option after = next.get(i);
-            if (before.targetRowId != after.targetRowId || !before.title.equals(after.title))
+            if (before.targetRowId != after.targetRowId || before.requiredConstruction != after.requiredConstruction
+                || !before.title.equals(after.title))
             {
                 return false;
             }
         }
         return true;
+    }
+
+    private static TargetChoice[] targetChoices(List<ShoppingList.Option> options)
+    {
+        Set<String> seen = new HashSet<>();
+        Set<String> repeated = new HashSet<>();
+        for (ShoppingList.Option option : options)
+        {
+            if (!seen.add(option.title))
+            {
+                repeated.add(option.title);
+            }
+        }
+        return options.stream().map(option -> new TargetChoice(option, repeated.contains(option.title)))
+            .toArray(TargetChoice[]::new);
     }
 
     private static String describeRecipe(ShoppingList.Option option)
@@ -611,8 +627,7 @@ final class HouseUpgradesPanel extends PluginPanel
             {
                 if (entry == null || !sameChoices(entry.options, next.options))
                 {
-                    TargetChoice[] targets = next.options.stream().map(TargetChoice::new).toArray(TargetChoice[]::new);
-                    choices.setModel(new DefaultComboBoxModel<>(targets));
+                    choices.setModel(new DefaultComboBoxModel<>(targetChoices(next.options)));
                 }
                 if (choices.getSelectedIndex() != previewIndex)
                 {
@@ -644,8 +659,8 @@ final class HouseUpgradesPanel extends PluginPanel
             }
             if (!toggle.isSelected() && include.isSelected())
             {
-                ShoppingList.Option option = previewedOption();
-                notes.add(option == null ? "Selected" : "Selected " + option.title);
+                Object target = choices.getSelectedItem();
+                notes.add(target == null ? "Selected" : "Selected " + target);
             }
             if (entry.excluded)
             {
@@ -673,6 +688,11 @@ final class HouseUpgradesPanel extends PluginPanel
         private void updatePreview()
         {
             ShoppingList.Option option = previewedOption();
+            String target = Objects.toString(choices.getSelectedItem(), null);
+            if (!Objects.equals(choices.getToolTipText(), target))
+            {
+                choices.setToolTipText(target);
+            }
             if (Objects.equals(shownOption, option))
             {
                 return;
@@ -681,7 +701,6 @@ final class HouseUpgradesPanel extends PluginPanel
             shownOption = option;
             if (option != null)
             {
-                choices.setToolTipText(option.title);
                 String description = describeRecipe(option);
                 if (previous == null || !description.equals(describeRecipe(previous)))
                 {
@@ -690,7 +709,6 @@ final class HouseUpgradesPanel extends PluginPanel
             }
             else
             {
-                choices.setToolTipText(null);
                 requirements.setText("");
             }
             List<ShoppingList.Material> ingredients = option == null ? List.of() : option.materials;
@@ -729,10 +747,10 @@ final class HouseUpgradesPanel extends PluginPanel
         private final int rowId;
         private final String title;
 
-        private TargetChoice(ShoppingList.Option option)
+        private TargetChoice(ShoppingList.Option option, boolean repeatedTitle)
         {
             rowId = option.targetRowId;
-            title = option.title;
+            title = repeatedTitle ? "Lv. " + option.requiredConstruction + " · " + option.title : option.title;
         }
 
         @Override

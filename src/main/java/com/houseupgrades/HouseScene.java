@@ -23,6 +23,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.DBTableID;
 import net.runelite.api.gameval.DBTableID.PohHotspot;
 import net.runelite.api.gameval.DBTableID.PohRoom;
+import net.runelite.api.gameval.ObjectID;
 import net.runelite.api.gameval.VarbitID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +32,14 @@ final class HouseScene
 {
     private static final Logger LOG = LoggerFactory.getLogger(HouseScene.class);
     private static final int TEMPLATE_BASE_Y = 110 * 8;
+    private static final int THRONE_FLOOR = PohHotspot.Row.THRONEROOM_CAGE_HOTSPOT;
+    private static final Set<Integer> SHARED_THRONE_FLOOR_OBJECTS = Set.of(
+        ObjectID.POH_FLOORDECOR_BRIMHAVEN, ObjectID.POH_FLOORDECOR_YANILLE,
+        ObjectID.POH_FLOORDECOR_LUMBRIDGE, ObjectID.POH_FLOORDECOR_POLLNIVNEACH,
+        ObjectID.POH_FLOORDECOR_RELLEKKA, ObjectID.POH_FLOORDECOR_RIMMINGTON,
+        ObjectID.POH_FLOORDECOR_DEATHLY);
+    private static final Map<Integer, FurnitureCatalog.Placement> VIEWER_THRONE_FLOOR_PLACEMENTS =
+        viewerThroneFloorPlacements();
 
     // The POH template regions used by RuneLite's Roof Removal plugin.
     private static final Set<Integer> POH_REGIONS = Set.of(7257, 7534, 7535, 7790, 7791, 8046, 8047, 8302, 8303);
@@ -47,6 +56,7 @@ final class HouseScene
     private final Map<Integer, Boolean> candidateIds = new HashMap<>();
     private final Set<Integer> transformVarbits = new HashSet<>();
     private final Set<Integer> transformVarps = new HashSet<>();
+    private final Map<HouseViewerSnapshot.RoomPosition, Integer> viewerThroneFloors = new HashMap<>();
     private Map<List<Integer>, Room> roomsByOffset;
     private Scene scene;
     private WorldView worldView;
@@ -58,6 +68,17 @@ final class HouseScene
     HouseScene(Client client)
     {
         this.client = client;
+    }
+
+    private static Map<Integer, FurnitureCatalog.Placement> viewerThroneFloorPlacements()
+    {
+        Map<Integer, FurnitureCatalog.Placement> placements = new HashMap<>();
+        for (int row : HouseViewerSnapshot.THRONE_FLOOR_ROWS)
+        {
+            placements.put(row, new FurnitureCatalog.Placement(THRONE_FLOOR, row, true, false,
+                PohRoom.Row.POH_DUMMY_THRONEROOM));
+        }
+        return Map.copyOf(placements);
     }
 
     boolean synchronize(FurnitureCatalog catalog)
@@ -160,11 +181,21 @@ final class HouseScene
 
     boolean add(FurnitureCatalog catalog, TileObject object)
     {
-        return active && object != null
-            && object.getWorldView() == worldView
-            && isHouseChunk(templateChunkAt(anchor(object), object.getPlane()))
-            && candidateIds.computeIfAbsent(object.getId(), id -> isCandidate(catalog, id))
+        if (!active || object == null || object.getWorldView() != worldView)
+        {
+            return false;
+        }
+        LocalPoint position = anchor(object);
+        int plane = object.getPlane();
+        int roomChunk = templateChunkAt(position, plane);
+        if (!isHouseChunk(roomChunk))
+        {
+            return false;
+        }
+        boolean invalidated = invalidateViewerFloor(position, plane, roomChunk);
+        boolean added = candidateIds.computeIfAbsent(object.getId(), id -> isCandidate(catalog, id))
             && candidates.add(object);
+        return invalidated || added;
     }
 
     private int templateChunkAt(LocalPoint position, int plane)
@@ -338,7 +369,7 @@ final class HouseScene
 
     private boolean isCandidate(FurnitureCatalog catalog, int id)
     {
-        if (!catalog.matches(id).isEmpty())
+        if (SHARED_THRONE_FLOOR_OBJECTS.contains(id) || !catalog.matches(id).isEmpty())
         {
             return true;
         }
@@ -360,7 +391,14 @@ final class HouseScene
 
     boolean remove(TileObject object)
     {
-        return candidates.remove(object);
+        boolean removed = candidates.remove(object);
+        if (viewerThroneFloors.isEmpty() || object == null || object.getWorldView() != worldView)
+        {
+            return removed;
+        }
+        LocalPoint position = anchor(object);
+        int plane = object.getPlane();
+        return invalidateViewerFloor(position, plane, templateChunkAt(position, plane)) || removed;
     }
 
     boolean clear()
@@ -384,6 +422,77 @@ final class HouseScene
         return generation;
     }
 
+    Map<HouseViewerSnapshot.RoomPosition, Integer> viewerRoomLayout()
+    {
+        if (!hasCurrentViewerScene())
+        {
+            return Map.of();
+        }
+        int[][][] chunks = worldView.getInstanceTemplateChunks();
+        if (chunks == null)
+        {
+            return Map.of();
+        }
+        Map<HouseViewerSnapshot.RoomPosition, Integer> layout = new HashMap<>();
+        for (int plane = 0; plane < chunks.length; plane++)
+        {
+            for (int x = 0; x < chunks[plane].length; x++)
+            {
+                for (int y = 0; y < chunks[plane][x].length; y++)
+                {
+                    Room room = roomAt(chunks[plane][x][y]);
+                    if (room != null)
+                    {
+                        layout.put(new HouseViewerSnapshot.RoomPosition(x, y, plane - houseGrid.groundPlane),
+                            room.id);
+                    }
+                }
+            }
+        }
+        return layout;
+    }
+
+    boolean setViewerThroneFloors(Map<HouseViewerSnapshot.RoomPosition, Integer> floors)
+    {
+        Map<HouseViewerSnapshot.RoomPosition, Integer> current = hasCurrentViewerScene() ? floors : Map.of();
+        if (viewerThroneFloors.equals(current))
+        {
+            return false;
+        }
+        viewerThroneFloors.clear();
+        viewerThroneFloors.putAll(current);
+        return true;
+    }
+
+    private boolean hasCurrentViewerScene()
+    {
+        return active && houseGrid != null
+            && client.getGameState() == GameState.LOGGED_IN
+            && client.getVarbitValue(VarbitID.POH_BUILDING_MODE) == 1
+            && client.getTopLevelWorldView() == worldView && worldView.getScene() == scene;
+    }
+
+    private boolean invalidateViewerFloor(LocalPoint position, int plane, int roomChunk)
+    {
+        return !viewerThroneFloors.isEmpty()
+            && viewerThroneFloors.remove(sharedThroneFloorPosition(position, plane, roomAt(roomChunk))) != null;
+    }
+
+    private HouseViewerSnapshot.RoomPosition sharedThroneFloorPosition(LocalPoint position, int plane, Room room)
+    {
+        if (position == null || houseGrid == null || room == null || room.id != PohRoom.Row.POH_DUMMY_THRONEROOM)
+        {
+            return null;
+        }
+        int x = position.getSceneX();
+        int y = position.getSceneY();
+        int tileX = x & 7;
+        int tileY = y & 7;
+        // The central 2-by-2 floor uses the same four tiles in every rotation.
+        return tileX >= 3 && tileX <= 4 && tileY >= 3 && tileY <= 4
+            ? new HouseViewerSnapshot.RoomPosition(x >> 3, y >> 3, plane - houseGrid.groundPlane) : null;
+    }
+
     boolean usesTransformVariable(int varbitId, int varpId)
     {
         return transformVarbits.contains(varbitId) || transformVarps.contains(varpId);
@@ -399,6 +508,7 @@ final class HouseScene
         candidateIds.clear();
         transformVarbits.clear();
         transformVarps.clear();
+        viewerThroneFloors.clear();
     }
 
     List<FurniturePlacement> placements(FurnitureCatalog catalog)
@@ -407,6 +517,7 @@ final class HouseScene
         transformVarps.clear();
         Map<Integer, List<FurnitureCatalog.Placement>> matchesById = new HashMap<>();
         Map<String, FurniturePlacement> placements = new HashMap<>();
+        Map<String, FurniturePlacement> viewerPlacements = new HashMap<>();
         Set<String> conflictingSlots = new HashSet<>();
         for (TileObject object : candidates)
         {
@@ -415,11 +526,26 @@ final class HouseScene
             {
                 continue;
             }
-            List<FurnitureCatalog.Placement> matches = matchesById.computeIfAbsent(object.getId(),
-                id -> activeMatches(catalog, id));
             int plane = object.getPlane();
             int roomChunk = templateChunkAt(position, plane);
             Room room = roomAt(roomChunk);
+            if (SHARED_THRONE_FLOOR_OBJECTS.contains(object.getId()))
+            {
+                HouseViewerSnapshot.RoomPosition floor = sharedThroneFloorPosition(position, plane, room);
+                Integer row = floor == null ? null : viewerThroneFloors.get(floor);
+                FurnitureCatalog.Placement match = row == null ? null : VIEWER_THRONE_FLOOR_PLACEMENTS.get(row);
+                if (match != null)
+                {
+                    String id = exclusionId(object, position, room, roomChunk, THRONE_FLOOR, true, 0);
+                    FurniturePlacement placement = viewerPlacements.computeIfAbsent(id, key ->
+                        new FurniturePlacement(key, key, room, houseGrid, position, plane, 0, match));
+                    placement.add(object, match);
+                }
+                continue;
+            }
+
+            List<FurnitureCatalog.Placement> matches = matchesById.computeIfAbsent(object.getId(),
+                id -> activeMatches(catalog, id));
             WorldPoint template = matches.size() > 1 ? WorldPoint.fromLocalInstance(scene, position, plane) : null;
             FurnitureCatalog.Placement match = chooseMatch(matches, room == null ? 0 : room.id, template);
             if (match == null)
@@ -438,7 +564,7 @@ final class HouseScene
                 }
                 part = multipartSlot(hotspot, template);
             }
-            boolean groupByRoom = match.groupByRoom || singleHotspot;
+            boolean groupByRoom = match.groupByRoom || singleHotspot || hotspot == THRONE_FLOOR;
             String exclusionId = exclusionId(object, position, room, roomChunk, hotspot, groupByRoom, part);
             String id = exclusionId != null ? exclusionId
                 : placementId(plane, position.getSceneX(), position.getSceneY(), hotspot, groupByRoom, part);
@@ -486,6 +612,14 @@ final class HouseScene
             }
         }
 
+        // Native placements take priority, including an empty floor or two conflicting native objects.
+        for (Map.Entry<String, FurniturePlacement> entry : viewerPlacements.entrySet())
+        {
+            if (!conflictingSlots.contains(entry.getKey()))
+            {
+                placements.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+        }
         return new ArrayList<>(placements.values());
     }
 

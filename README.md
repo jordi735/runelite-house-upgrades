@@ -12,6 +12,8 @@ If you get the same satisfaction from knowing every room is as good as you can m
 
 Teal marks a furniture piece with an available direct upgrade. Amber marks a furniture piece with a higher-tier replacement. Blue marks an empty hotspot with an available build. Hover over a highlight to see the options and their level requirements. The highlights assume you can gather the materials and meet any unlock requirements.
 
+In a Throne Room, several centre floors share the same appearance. Open the game's **House Viewer** in Building Mode to identify yours. Reopen it after changing the floor or re-entering the house.
+
 ![Furniture outlined in teal and amber in a player-owned house, with a tooltip listing replacements for an ornamental globe](docs/screenshots/house-highlights.png)
 
 In RuneLite's **House Upgrades** settings:
@@ -60,6 +62,8 @@ For Jagex accounts, use RuneLite's [development login flow](https://github.com/r
 The catalog maps POH scene objects to the game's installed furniture tiers. The plugin reads recipes and material costs from the local RuneLite game data. The checked-in coverage audit tracks shared models, cosmetic variants, and unresolved objects. [Catalog audit](tools/catalog-audit.md)
 
 Regenerate the catalog with `python3 tools/generate_catalog.py`. Use `python3 tools/generate_catalog.py --check` to verify the generated files against the pinned cache.
+
+The Gradle tests include an offline replay of archived game rows through the shipped catalog and planner. It covers trophy upgrade paths, crystal saw thresholds, and the Throne Room floor and trapdoor slots.
 
 ## In-game check
 

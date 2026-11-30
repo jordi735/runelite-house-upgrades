@@ -455,10 +455,13 @@ def decoration_removal(symbol, actions):
 
 
 def no_saw(hotspot_id, row_id, symbol):
-    # Garden themes use the watering can. Plants, hireable guards, challenge
-    # traps, and boss lair displays also omit the saw boost.
+    # Plants, habitats, garden themes, hired monsters, and corridor traps
+    # do not receive the saw boost.
     if hotspot_id in {6099, 6100, 6104, 6109, 6110, 6111, 6112, 6113,
-                      6116, 6117, 6118, 6119, 6120, 6134, 6136, 6142}:
+                      6116, 6117, 6118, 6119, 6120, 6132, 6134, 6136}:
+        return True
+    # Rocnar is a hired monster in the mixed Oubliette Floor space.
+    if row_id == 5833:
         return True
     if row_id in {5970, 5971, 5972, 5974, 5975}:
         return True

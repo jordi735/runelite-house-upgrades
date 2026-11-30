@@ -109,6 +109,29 @@ public class HouseUpgradesPanelTest
         });
     }
 
+    @Test
+    public void sameNameTargetsShowTheirConstructionLevels() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(false);
+            UpgradeOption mahogany = option(FINE, "Basilisk head", 58, 0);
+            UpgradeOption gilded = option(ORNATE, "Basilisk head", 78, 2);
+            fixture.publishOptions(List.of(mahogany, gilded));
+
+            assertEquals("Lv. 78 · Basilisk head", fixture.choices.getItemAt(0).toString());
+            assertEquals("Lv. 58 · Basilisk head", fixture.choices.getItemAt(1).toString());
+            assertEquals("Lv. 78 · Basilisk head", fixture.choices.getToolTipText());
+
+            fixture.choices.setSelectedIndex(1);
+            assertEquals("Lv. 58 · Basilisk head", fixture.choices.getToolTipText());
+            fixture.publishOptions(List.of(mahogany));
+
+            assertEquals("Basilisk head", fixture.choices.getItemAt(0).toString());
+            assertEquals("Basilisk head", fixture.choices.getToolTipText());
+        });
+    }
+
     private static UpgradeOption option(int row, String title, int level, int leaves)
     {
         UpgradeEngine.Recipe recipe = new UpgradeEngine.Recipe(row, title, Map.of(Skill.CONSTRUCTION, level),
@@ -191,6 +214,13 @@ public class HouseUpgradesPanelTest
         {
             snapshot = next;
             panel.update(next, acknowledged);
+        }
+
+        private void publishOptions(List<UpgradeOption> options)
+        {
+            ShoppingList.Placement updated = new ShoppingList.Placement(placement.id, placement.installedRowId,
+                placement.location, options, placement.slotId, placement.excluded, placement.room);
+            publish(scan(1, List.of(updated)));
         }
 
         private void acknowledgeNext()

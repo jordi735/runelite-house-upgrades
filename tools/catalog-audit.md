@@ -29,11 +29,15 @@ Room creation doorways are a separate object category. The native stair and rug 
 
 ## Mounted trophy upgrades
 
-Mounted trophy variants share a progression with the same creature. The planner corrects the published source ordinals for gilded Basilisk and mahogany Swordfish. Their same-species source objects have an Upgrade action, consistent with [Jagex's description of trophy upgrades](https://secure.runescape.com/m=news/game-jam-poh-improvements?oldschool=1). The server behavior for these two corrections has no in-game verification.
+Mounted trophy variants share a progression with the same creature. The planner corrects the published source ordinals for gilded Basilisk and mahogany Swordfish. Their same-species source objects have an Upgrade action, consistent with [Jagex's description of trophy upgrades](https://secure.runescape.com/m=news/game-jam-poh-improvements?oldschool=1). Mod Ash's [trophy rework proposal](https://secure.runescape.com/m=news/game-jam-vi---october-2024?oldschool=1) specifically describes upgrading a display with a Basilisk mounted and extending that behavior to fish. Offline tests replay both routes with the pinned recipe data. The exact server interactions remain unobserved.
 
-## Superior Garden theme boosts
+## Crystal saw boosts
 
 Zen, Otherworldly, and Volcanic themes use the watering can and do not receive the crystal saw boost. [Construction Expansion release](https://secure.runescape.com/m=news/the-construction-expansion?oldschool=1)
+
+The Boss lair display uses a saw. The planner includes the crystal saw boost for the display. A live build with the boost still needs verification. [Boss lair display](https://oldschool.runescape.wiki/w/Boss_lair_display)
+
+Menagerie habitats and the Oubliette's Rocnar use their listed levels plus the configured visible boost. [Menagerie habitats](https://oldschool.runescape.wiki/w/Menagerie#Habitat) · [Construction experience table](https://oldschool.runescape.wiki/w/Construction/Experience_table)
 
 ## Recipes requiring an event reward
 
@@ -69,6 +73,8 @@ The catalog tracks the applied scroll separately for Raging Echoes portals, the 
 - unique inventory model: 445
 
 ## Recipe pairs without an installed object mapping
+
+The House Viewer supplies the installed Throne Room floor even when the scene uses a shared object. The plugin accepts this data when the complete viewer layout matches the active house. [House Viewer room script](https://github.com/runelite/cs2-scripts/blob/master/scripts/%5Bclientscript%2Cpoh_viewer_setroom%5D.cs2)
 
 | Hotspot | Recipe row | Furniture | Reason |
 | --- | --- | --- | --- |

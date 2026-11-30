@@ -2,6 +2,7 @@ package com.houseupgrades;
 
 import com.google.inject.Provides;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,8 +18,11 @@ import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.Scene;
+import net.runelite.api.ScriptEvent;
 import net.runelite.api.Skill;
 import net.runelite.api.TileObject;
+import net.runelite.api.WorldView;
 import net.runelite.api.events.AccountHashChanged;
 import net.runelite.api.events.DecorativeObjectDespawned;
 import net.runelite.api.events.DecorativeObjectSpawned;
@@ -30,13 +34,22 @@ import net.runelite.api.events.GroundObjectDespawned;
 import net.runelite.api.events.GroundObjectSpawned;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.MenuOpened;
+import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WallObjectDespawned;
 import net.runelite.api.events.WallObjectSpawned;
+import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WorldChanged;
+import net.runelite.api.gameval.DBTableID.PohHotspot;
+import net.runelite.api.gameval.DBTableID.PohRoom;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.RuneScapeProfile;
@@ -96,6 +109,7 @@ public class HouseUpgradesPlugin extends Plugin
     private ItemManager itemManager;
 
     private final ShoppingList shoppingList = new ShoppingList();
+    private final HouseViewerSnapshot houseViewer = new HouseViewerSnapshot();
     private final Map<Skill, Integer> evaluatedLevels = new EnumMap<>(Skill.class);
     private final Map<FurnitureCatalog.Placement, List<UpgradeOption>> evaluatedOptions = new IdentityHashMap<>();
     private Eligibility eligibility;
@@ -106,6 +120,9 @@ public class HouseUpgradesPlugin extends Plugin
     private volatile PlanPublication publishedPlan;
     private volatile FurnitureCatalog catalog;
     private UpgradeEngine engine;
+    private WorldView viewerWorld;
+    private Scene viewerScene;
+    private Object[] viewerCompletion;
     // Client events and queued refreshes own these flags on the game thread.
     private boolean sceneDirty = true;
     private boolean optionsDirty = true;
@@ -152,6 +169,7 @@ public class HouseUpgradesPlugin extends Plugin
         }
         clientThread.invoke(() ->
         {
+            clearPendingViewer();
             houseScene.clear();
             engine = null;
             clearPlan();
@@ -171,6 +189,7 @@ public class HouseUpgradesPlugin extends Plugin
         inventoryDirty = true;
         if (state != GameState.LOGGED_IN)
         {
+            clearPendingViewer();
             houseScene.clear();
             sceneObjects = Map.of();
             highlights = List.of();
@@ -197,6 +216,11 @@ public class HouseUpgradesPlugin extends Plugin
     public void onVarbitChanged(VarbitChanged event)
     {
         // Building mode itself is checked on every game tick.
+        if ((event.getVarbitId() == VarbitID.POH_BUILDING_MODE || event.getVarpId() == VarPlayerID.POH_DEBUG)
+            && client.getVarbitValue(VarbitID.POH_BUILDING_MODE) != 1)
+        {
+            invalidateHouseViewer();
+        }
         if (houseScene.usesTransformVariable(event.getVarbitId(), event.getVarpId()))
         {
             sceneDirty = true;
@@ -218,13 +242,151 @@ public class HouseUpgradesPlugin extends Plugin
     @Subscribe
     public void onAccountHashChanged(AccountHashChanged event)
     {
+        invalidateHouseViewer();
         scopeDirty = true;
     }
 
     @Subscribe
     public void onWorldChanged(WorldChanged event)
     {
+        invalidateHouseViewer();
         scopeDirty = true;
+    }
+
+    @Subscribe
+    public void onScriptPreFired(ScriptPreFired event)
+    {
+        int script = event.getScriptId();
+        if (catalog == null || (script != HouseViewerSnapshot.SET_ROOM_SCRIPT
+            && script != HouseViewerSnapshot.INITIALIZE_SCRIPT))
+        {
+            return;
+        }
+        ScriptEvent nativeEvent = event.getScriptEvent();
+        if (nativeEvent == null)
+        {
+            return;
+        }
+        WorldView view = activeViewerWorld();
+        Scene scene = view == null ? null : view.getScene();
+        if (scene == null)
+        {
+            clearPendingViewer();
+            return;
+        }
+        if (viewerWorld != view || viewerScene != scene)
+        {
+            clearPendingViewer();
+            viewerWorld = view;
+            viewerScene = scene;
+        }
+
+        Object[] arguments = nativeEvent.getArguments();
+        if (script == HouseViewerSnapshot.SET_ROOM_SCRIPT)
+        {
+            houseViewer.addRoom(arguments);
+        }
+        else
+        {
+            viewerCompletion = arguments == null ? new Object[0] : arguments.clone();
+        }
+    }
+
+    @Subscribe
+    public void onScriptPostFired(ScriptPostFired event)
+    {
+        if (event.getScriptId() != HouseViewerSnapshot.INITIALIZE_SCRIPT || viewerCompletion == null)
+        {
+            return;
+        }
+        try
+        {
+            FurnitureCatalog currentCatalog = catalog;
+            if (currentCatalog == null || viewerWorld == null || viewerWorld != activeViewerWorld()
+                || viewerScene != viewerWorld.getScene())
+            {
+                return;
+            }
+            Widget map = client.getWidget(InterfaceID.PohViewer.MAP);
+            if (map == null || map.isHidden())
+            {
+                return;
+            }
+            sceneDirty |= houseScene.synchronize(currentCatalog);
+            Map<HouseViewerSnapshot.RoomPosition, Integer> floors = houseViewer.finish(viewerCompletion,
+                houseScene.viewerRoomLayout(), this::viewerRoomType, viewerThroneFloorRows());
+            sceneDirty |= houseScene.setViewerThroneFloors(floors);
+        }
+        finally
+        {
+            clearPendingViewer();
+        }
+    }
+
+    @Subscribe
+    public void onWidgetClosed(WidgetClosed event)
+    {
+        if (event.getGroupId() == InterfaceID.POH_VIEWER)
+        {
+            clearPendingViewer();
+        }
+    }
+
+    private WorldView activeViewerWorld()
+    {
+        if (client.getGameState() != GameState.LOGGED_IN || client.getVarbitValue(VarbitID.POH_BUILDING_MODE) != 1)
+        {
+            return null;
+        }
+        WorldView view = client.getTopLevelWorldView();
+        return view != null && view.isInstance() ? view : null;
+    }
+
+    private int viewerRoomType(int room)
+    {
+        try
+        {
+            Object[] types = client.getDBTableField(room, PohRoom.COL_ROOM_TYPE, 0);
+            return types != null && types.length == 1 && types[0] instanceof Integer ? (int) types[0] : -1;
+        }
+        catch (RuntimeException invalidRow)
+        {
+            return -1;
+        }
+    }
+
+    private List<Integer> viewerThroneFloorRows()
+    {
+        try
+        {
+            Object[] slots = client.getDBTableField(PohRoom.Row.POH_DUMMY_THRONEROOM, PohRoom.COL_HOTSPOT, 0);
+            int floor = PohHotspot.Row.THRONEROOM_CAGE_HOTSPOT;
+            if (slots == null || slots.length < 2 || !Integer.valueOf(floor).equals(slots[1]))
+            {
+                return List.of();
+            }
+            Object[] builds = client.getDBTableField(floor, PohHotspot.COL_BUILDDATA, 0);
+            return builds == null ? List.of()
+                : Arrays.stream(builds).map(Integer.class::cast).collect(Collectors.toList());
+        }
+        catch (RuntimeException invalidRow)
+        {
+            return List.of();
+        }
+    }
+
+    private void invalidateHouseViewer()
+    {
+        clearPendingViewer();
+        sceneDirty |= houseScene.setViewerThroneFloors(Map.of());
+    }
+
+    private void clearPendingViewer()
+    {
+        houseViewer.clear();
+        viewerWorld = null;
+        viewerScene = null;
+        viewerCompletion = null;
     }
 
     @Subscribe
@@ -362,6 +524,11 @@ public class HouseUpgradesPlugin extends Plugin
         }
 
         boolean scanChanged = houseScene.synchronize(currentCatalog) || sceneDirty;
+        if (viewerWorld != null && (!houseScene.isActive() || viewerWorld != client.getTopLevelWorldView()
+            || viewerScene != viewerWorld.getScene()))
+        {
+            clearPendingViewer();
+        }
         if (!scanChanged && !optionsDirty)
         {
             if (inventoryPlan != null)

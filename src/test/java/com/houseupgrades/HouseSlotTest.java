@@ -14,22 +14,33 @@ import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
+import net.runelite.api.GroundObject;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Point;
 import net.runelite.api.Scene;
+import net.runelite.api.ScriptEvent;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
 import net.runelite.api.WorldType;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOpened;
+import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WorldChanged;
+import net.runelite.api.gameval.DBTableID.Furniture;
+import net.runelite.api.gameval.DBTableID.PohHotspot;
 import net.runelite.api.gameval.DBTableID.PohRoom;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.ObjectID;
+import net.runelite.api.widgets.Widget;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -42,6 +53,10 @@ public class HouseSlotTest
 {
     private static final int GARDEN = PohRoom.Row.POH_DUMMY_GARDEN;
     private static final int PARLOUR = PohRoom.Row.POH_DUMMY_PARLOUR;
+    private static final int THRONE_ROOM = PohRoom.Row.POH_DUMMY_THRONEROOM;
+    private static final int THRONE_FLOOR = PohHotspot.Row.THRONEROOM_CAGE_HOTSPOT;
+    private static final int FLOOR_DECORATION = Furniture.Row.POH_THRONE_ROOM_CAGE_1;
+    private static final int CENTRAL_TRAPDOOR = Furniture.Row.POH_THRONE_ROOM_CAGE_3;
 
     @Test
     public void aSlotSurvivesSceneTranslationFloorReindexingRotationAndNewTier()
@@ -125,6 +140,196 @@ public class HouseSlotTest
         assertEquals(1, placements.stream().filter(placement -> placement.roomFloor == 1).count());
         assertEquals(2, placements.stream().filter(placement -> placement.furniture.hotspotId == 6031)
             .findFirst().orElseThrow().objects.size());
+    }
+
+    @Test
+    public void sharedThroneFloorObjectsUseViewerRowsOnlyInTheFourCenterTiles()
+    {
+        AtomicReference<WorldView> loaded = new AtomicReference<>();
+        HouseScene house = new HouseScene(client(loaded));
+        FurnitureCatalog catalog = FurnitureCatalog.load();
+        TestScene scene = new TestScene(1, 2, 3);
+        scene.throneFloor(1, 1, 1, 3, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        scene.throneFloor(1, 1, 1, 3, ObjectID.POH_FLOORDECOR_RIMMINGTON, 4, 4);
+        scene.throneFloor(1, 1, 1, 3, ObjectID.POH_FLOORDECOR_RIMMINGTON, 2, 3);
+        scene.throneFloor(2, 1, 1, 0, ObjectID.POH_FLOORDECOR_DEATHLY, 3, 4);
+        scene.parlour(1, 2, 1, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3, 3, 3);
+        loaded.set(scene.view);
+        house.synchronize(catalog);
+        assertTrue(house.placements(catalog).isEmpty());
+
+        HouseViewerSnapshot.RoomPosition ground = new HouseViewerSnapshot.RoomPosition(3, 4, 0);
+        HouseViewerSnapshot.RoomPosition upstairs = new HouseViewerSnapshot.RoomPosition(3, 4, 1);
+        HouseViewerSnapshot.RoomPosition parlour = new HouseViewerSnapshot.RoomPosition(4, 4, 0);
+        HouseViewerSnapshot.RoomPosition garden = new HouseViewerSnapshot.RoomPosition(3, 3, 0);
+        assertEquals(Map.of(ground, THRONE_ROOM, upstairs, THRONE_ROOM, parlour, PARLOUR, garden, GARDEN),
+            house.viewerRoomLayout());
+        Map<HouseViewerSnapshot.RoomPosition, Integer> floors = Map.of(ground, FLOOR_DECORATION,
+            upstairs, CENTRAL_TRAPDOOR, parlour, FLOOR_DECORATION);
+        assertTrue(house.setViewerThroneFloors(floors));
+        assertFalse(house.setViewerThroneFloors(floors));
+
+        List<HouseScene.FurniturePlacement> placements = house.placements(catalog);
+        assertEquals(2, placements.size());
+        assertTrue(placements.stream().allMatch(placement -> placement.furniture.hotspotId == THRONE_FLOOR));
+        assertEquals(2, placements.stream().filter(placement -> placement.roomFloor == 0
+            && placement.furniture.rowId == FLOOR_DECORATION).findFirst().orElseThrow().objects.size());
+        assertEquals(1, placements.stream().filter(placement -> placement.roomFloor == 1
+            && placement.furniture.rowId == CENTRAL_TRAPDOOR).findFirst().orElseThrow().objects.size());
+        assertSame(placements.stream().filter(placement -> placement.roomFloor == 0).findFirst().orElseThrow().furniture,
+            house.placements(catalog).stream().filter(placement -> placement.roomFloor == 0).findFirst().orElseThrow().furniture);
+    }
+
+    @Test
+    public void anEmptyFloorOrRecognizedCageTakesPriorityOverTheViewerFallback()
+    {
+        AtomicReference<WorldView> loaded = new AtomicReference<>();
+        HouseScene house = new HouseScene(client(loaded));
+        FurnitureCatalog catalog = FurnitureCatalog.load();
+        TestScene scene = new TestScene(1, 2, 3);
+        scene.throneFloor(1, 1, 1, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        scene.throneFloor(1, 1, 1, 0, ObjectID.POH_THRONE_ROOM_3_RIMMINGTON, 4, 4);
+        scene.throneFloor(1, 2, 1, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        scene.throneFloor(1, 2, 1, 0, ObjectID.POH_CAGE_THRONEROOM, 4, 4);
+        loaded.set(scene.view);
+        house.synchronize(catalog);
+        house.setViewerThroneFloors(Map.of(new HouseViewerSnapshot.RoomPosition(3, 4, 0), CENTRAL_TRAPDOOR,
+            new HouseViewerSnapshot.RoomPosition(4, 4, 0), FLOOR_DECORATION));
+
+        List<HouseScene.FurniturePlacement> placements = house.placements(catalog);
+        assertEquals(2, placements.size());
+        assertTrue(placements.stream().allMatch(placement -> placement.objects.size() == 1));
+        assertEquals(0, placements.stream().filter(placement -> placement.roomX == 1)
+            .findFirst().orElseThrow().furniture.rowId);
+        assertEquals(Furniture.Row.POH_THRONE_ROOM_CAGE_2, placements.stream().filter(placement -> placement.roomX == 2)
+            .findFirst().orElseThrow().furniture.rowId);
+    }
+
+    @Test
+    public void centerTileChangesInvalidateOnlyTheAffectedViewerFloorAndSceneReloadClearsTheRest()
+    {
+        AtomicReference<WorldView> loaded = new AtomicReference<>();
+        HouseScene house = new HouseScene(client(loaded));
+        FurnitureCatalog catalog = FurnitureCatalog.load();
+        TestScene scene = new TestScene(1, 2, 3);
+        scene.throneFloor(1, 1, 1, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        scene.throneFloor(1, 2, 1, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        loaded.set(scene.view);
+        house.synchronize(catalog);
+        Map<HouseViewerSnapshot.RoomPosition, Integer> floors = Map.of(
+            new HouseViewerSnapshot.RoomPosition(3, 4, 0), FLOOR_DECORATION,
+            new HouseViewerSnapshot.RoomPosition(4, 4, 0), CENTRAL_TRAPDOOR);
+        house.setViewerThroneFloors(floors);
+
+        GroundObject offCenter = scene.throneFloor(1, 1, 1, 0, ObjectID.POH_FLOORDECOR_DEADMAN, 2, 3);
+        assertFalse(house.add(catalog, offCenter));
+        assertEquals(2, house.placements(catalog).size());
+        GroundObject changed = scene.throneFloor(1, 1, 1, 0, ObjectID.POH_FLOORDECOR_DEADMAN, 4, 4);
+        assertTrue(house.add(catalog, changed));
+        assertEquals(CENTRAL_TRAPDOOR, onlyPlacement(house, catalog).furniture.rowId);
+        house.setViewerThroneFloors(floors);
+        assertTrue(house.remove(changed));
+        assertEquals(CENTRAL_TRAPDOOR, onlyPlacement(house, catalog).furniture.rowId);
+
+        TestScene reloaded = new TestScene(1, 2, 3);
+        reloaded.throneFloor(1, 2, 1, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        loaded.set(reloaded.view);
+        assertTrue(house.viewerRoomLayout().isEmpty());
+        house.synchronize(catalog);
+        assertTrue(house.placements(catalog).isEmpty());
+    }
+
+    @Test
+    public void onlyACompletedVisibleViewerBatchAddsFloorHighlights() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        TestScene scene = new TestScene(0, 2, 3);
+        scene.throneFloor(0, 2, 0, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        fixture.loaded.set(scene.view);
+        Widget visibleMap = proxy(Widget.class, (self, method, args) -> false);
+        fixture.viewerMap = visibleMap;
+        int cageRow = Furniture.Row.POH_THRONE_ROOM_CAGE_2;
+        UpgradeEngine.Recipe mat = new UpgradeEngine.Recipe(FLOOR_DECORATION, "Floor decoration",
+            Map.of(Skill.CONSTRUCTION, 1), Map.of(), -1, List.of(), false);
+        UpgradeEngine.Recipe cage = new UpgradeEngine.Recipe(cageRow, "Steel cage",
+            Map.of(Skill.CONSTRUCTION, 2), Map.of(), -1, List.of(), false);
+        RuntimeFixture.pluginField("engine").set(fixture.plugin,
+            new UpgradeEngine(Map.of(THRONE_FLOOR, List.of(FLOOR_DECORATION, cageRow)), List.of(mat, cage),
+                List.of(new FurnitureCatalog.Rule(THRONE_FLOOR, FLOOR_DECORATION, "default", true, true, false,
+                    FLOOR_DECORATION), new FurnitureCatalog.Rule(THRONE_FLOOR, cageRow, "default", true, true, false,
+                    cageRow))));
+        ScriptPreFired garden = nativeViewerScript(HouseViewerSnapshot.SET_ROOM_SCRIPT, 1, GARDEN, 0,
+            2 | (2 << 3) | (1 << 6) | (2 << 10), 0, 0);
+        ScriptPreFired throne = nativeViewerScript(HouseViewerSnapshot.SET_ROOM_SCRIPT, 2, THRONE_ROOM, 0,
+            3 | (2 << 3) | (1 << 6) | (15 << 10) | (1 << 18), 0, 0);
+        int initialize = HouseViewerSnapshot.INITIALIZE_SCRIPT;
+        ScriptPreFired finishing = nativeViewerScript(initialize, 2, 0, 0, 0);
+        ScriptPostFired finished = new ScriptPostFired(initialize);
+        WidgetClosed closed = new WidgetClosed(InterfaceID.POH_VIEWER, 0, true);
+
+        fixture.tick();
+        fixture.plugin.onScriptPreFired(garden);
+        fixture.plugin.onScriptPreFired(throne);
+        fixture.tick();
+        assertTrue(fixture.plugin.getHighlights().isEmpty());
+
+        fixture.plugin.onWidgetClosed(new WidgetClosed(InterfaceID.POH_VIEWER, 0, false));
+        fixture.plugin.onScriptPreFired(finishing);
+        fixture.plugin.onScriptPostFired(finished);
+        fixture.tick();
+        assertTrue(fixture.plugin.getHighlights().isEmpty());
+
+        for (Widget unavailableMap : new Widget[]{null, proxy(Widget.class, (self, method, args) -> true)})
+        {
+            fixture.viewerMap = unavailableMap;
+            fixture.plugin.onScriptPreFired(garden);
+            fixture.plugin.onScriptPreFired(throne);
+            fixture.plugin.onScriptPreFired(finishing);
+            fixture.plugin.onScriptPostFired(finished);
+            fixture.tick();
+            assertTrue(fixture.plugin.getHighlights().isEmpty());
+        }
+
+        fixture.viewerMap = visibleMap;
+        fixture.plugin.onScriptPreFired(garden);
+        fixture.plugin.onScriptPreFired(throne);
+        fixture.plugin.onScriptPreFired(new ScriptPreFired(initialize));
+        fixture.plugin.onScriptPostFired(finished);
+        fixture.tick();
+        assertTrue(fixture.plugin.getHighlights().isEmpty());
+
+        fixture.plugin.onScriptPreFired(finishing);
+        fixture.tick();
+        assertTrue(fixture.plugin.getHighlights().isEmpty());
+
+        fixture.plugin.onScriptPostFired(finished);
+        fixture.tick();
+        List<HouseUpgradesPlugin.Highlight> highlights = fixture.plugin.getHighlights();
+        assertEquals(1, highlights.size());
+        assertEquals("Floor decoration", highlights.get(0).options.get(0).currentName);
+        assertEquals("Steel cage", highlights.get(0).options.get(0).targetName);
+
+        fixture.plugin.onWidgetClosed(closed);
+        fixture.tick();
+        assertEquals(highlights, fixture.plugin.getHighlights());
+
+        fixture.plugin.onScriptPreFired(garden);
+        fixture.plugin.onScriptPreFired(throne);
+        fixture.plugin.onScriptPreFired(finishing);
+        TestScene nextScene = new TestScene(0, 2, 3);
+        nextScene.throneFloor(0, 2, 0, 0, ObjectID.POH_FLOORDECOR_RIMMINGTON, 3, 3);
+        fixture.loaded.set(nextScene.view);
+        fixture.plugin.onScriptPostFired(finished);
+        fixture.tick();
+        assertTrue(fixture.plugin.getHighlights().isEmpty());
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    private static ScriptPreFired nativeViewerScript(Object... arguments)
+    {
+        ScriptPreFired event = new ScriptPreFired((int) arguments[0]);
+        event.setScriptEvent(proxy(ScriptEvent.class, (self, method, args) -> arguments));
+        return event;
     }
 
     @Test
@@ -324,10 +529,33 @@ public class HouseSlotTest
                 case "getTopLevelWorldView":
                     return loaded.get();
                 case "getDBTableRows":
-                    return List.of(GARDEN, PARLOUR);
+                    return List.of(GARDEN, PARLOUR, THRONE_ROOM);
                 case "getDBTableField":
+                    int room = (int) args[0];
                     boolean garden = (int) args[0] == GARDEN;
                     int column = (int) args[1];
+                    if (room == THRONE_FLOOR)
+                    {
+                        return new Object[]{FLOOR_DECORATION, Furniture.Row.POH_THRONE_ROOM_CAGE_2,
+                            CENTRAL_TRAPDOOR, Furniture.Row.POH_THRONE_ROOM_CAGE_4,
+                            Furniture.Row.POH_THRONE_ROOM_CAGE_5};
+                    }
+                    if (room == THRONE_ROOM)
+                    {
+                        if (column == PohRoom.COL_SOURCE_OFFSET)
+                        {
+                            return new Object[]{(int) args[2] == 0 ? 48 : 40};
+                        }
+                        if (column == PohRoom.COL_NAME)
+                        {
+                            return new Object[]{"throne room"};
+                        }
+                        if (column == PohRoom.COL_ROOM_TYPE)
+                        {
+                            return new Object[]{15};
+                        }
+                        return new Object[]{PohHotspot.Row.THRONE_HOTSPOT, THRONE_FLOOR};
+                    }
                     if (column == PohRoom.COL_SOURCE_OFFSET)
                     {
                         return new Object[]{(int) args[2] == 0 ? 0 : garden ? 8 : 56};
@@ -335,6 +563,10 @@ public class HouseSlotTest
                     if (column == PohRoom.COL_NAME)
                     {
                         return new Object[]{garden ? "garden" : "parlour"};
+                    }
+                    if (column == PohRoom.COL_ROOM_TYPE)
+                    {
+                        return new Object[]{garden ? 2 : 1};
                     }
                     return garden ? new Object[]{6107} : new Object[]{6030, 6030, 6030, 6031};
                 default:
@@ -363,6 +595,7 @@ public class HouseSlotTest
         private int crafting = 19;
         private int stewBoost;
         private int installedObject = 6752;
+        private Widget viewerMap;
 
         private RuntimeFixture() throws Exception
         {
@@ -381,6 +614,9 @@ public class HouseSlotTest
                         return construction;
                     case "getBoostedSkillLevel":
                         return crafting;
+                    case "getWidget":
+                        return args.length == 1 && Integer.valueOf(InterfaceID.PohViewer.MAP).equals(args[0])
+                            ? viewerMap : null;
                     case "getObjectDefinition":
                         objectLookups++;
                         assertEquals(TRANSFORMING_CHAIR, args[0]);
@@ -587,6 +823,44 @@ public class HouseSlotTest
             objects[before.length] = object;
             tiles[plane][min.getX()][min.getY()] = proxy(Tile.class, (self, method, args) ->
                 method.getName().equals("getGameObjects") ? objects : null);
+        }
+
+        private GroundObject throneFloor(int plane, int roomX, int roomY, int rotation, int objectId, int x, int y)
+        {
+            int chunkX = originX + roomX;
+            int chunkY = originY + roomY;
+            chunks[plane][chunkX][chunkY] = (238 << 14) | (885 << 3) | (rotation << 1);
+            int sceneX = chunkX * 8 + x;
+            int sceneY = chunkY * 8 + y;
+            GroundObject floor = proxy(GroundObject.class, (self, method, args) ->
+            {
+                switch (method.getName())
+                {
+                    case "getWorldView":
+                        return view;
+                    case "getId":
+                        return objectId;
+                    case "getPlane":
+                        return plane;
+                    case "getLocalLocation":
+                        return LocalPoint.fromScene(sceneX, sceneY, view);
+                    default:
+                        return null;
+                }
+            });
+            tiles[plane][sceneX][sceneY] = proxy(Tile.class, (self, method, args) ->
+            {
+                switch (method.getName())
+                {
+                    case "getGroundObject":
+                        return floor;
+                    case "getGameObjects":
+                        return new GameObject[0];
+                    default:
+                        return null;
+                }
+            });
+            return floor;
         }
 
         private static int template(int atlasY, int rotation)
