@@ -158,21 +158,6 @@ final class HouseUpgradesPanel extends PluginPanel
         showEmptySlots.setSelected(emptySlotsEnabled);
     }
 
-    Integer previewTargetFor(String entryId)
-    {
-        for (RoomSection room : rooms.values())
-        {
-            for (ShoppingList.Entry entry : room.group.placements)
-            {
-                if (entry.id.equals(entryId))
-                {
-                    return room.previewTargetFor(entry);
-                }
-            }
-        }
-        return null;
-    }
-
     void update(ShoppingList.Snapshot snapshot, long acknowledged)
     {
         ShoppingList.Snapshot previous = current;
@@ -647,17 +632,11 @@ final class HouseUpgradesPanel extends PluginPanel
             batchSelectionListener.select(Collections.unmodifiableMap(targets), sequence);
         }
 
-        private Integer previewTargetFor(ShoppingList.Entry entry)
+        private int targetFor(ShoppingList.Entry entry)
         {
             PlacementCard card = slots.get(cardId(entry));
             Integer manual = card != null && entry.id.equals(card.entry.id) ? card.manualPreviewRowId : null;
-            return optionIndex(entry.options, manual) >= 0 ? manual : null;
-        }
-
-        private int targetFor(ShoppingList.Entry entry)
-        {
-            Integer preview = previewTargetFor(entry);
-            return preview == null ? entry.options.get(0).targetRowId : preview;
+            return optionIndex(entry.options, manual) >= 0 ? manual : entry.options.get(0).targetRowId;
         }
 
         private String cardId(ShoppingList.Entry entry)

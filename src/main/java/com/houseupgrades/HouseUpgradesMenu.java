@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.inject.Inject;
 import net.runelite.api.Client;
@@ -29,10 +30,8 @@ import net.runelite.client.util.Text;
 final class HouseUpgradesMenu
 {
     private static final String MENU_PREFIX = "[House Upgrades] ";
-    private static final String ADD_TO_PLAN = ColorUtil.wrapWithColorTag(MENU_PREFIX + "Add to plan",
-        ColorScheme.BRAND_ORANGE);
-    private static final String REMOVE_FROM_PLAN = ColorUtil.wrapWithColorTag(MENU_PREFIX + "Remove from plan",
-        ColorScheme.BRAND_ORANGE);
+    private static final String PLAN_BEST_OPTION = MENU_PREFIX + "Plan best option";
+    private static final String REMOVE_FROM_PLAN = MENU_PREFIX + "Remove from plan";
     private static final Set<MenuAction> NATIVE_OBJECT_OPTIONS = EnumSet.of(
         MenuAction.GAME_OBJECT_FIRST_OPTION,
         MenuAction.GAME_OBJECT_SECOND_OPTION,
@@ -51,7 +50,7 @@ final class HouseUpgradesMenu
     }
 
     void onMenuOpened(MenuOpened event, List<HouseUpgradesPlugin.Highlight> highlights,
-        Function<String, ShoppingList.Entry> planEntry, BiConsumer<ShoppingList.Entry, Boolean> setIncluded)
+        Function<String, ShoppingList.Entry> planEntry, BiConsumer<ShoppingList.Entry, Integer> setTarget)
     {
         if (highlights.isEmpty() || !inBuildingMode())
         {
@@ -122,29 +121,60 @@ final class HouseUpgradesMenu
             return;
         }
 
+        Consumer<Integer> selectTarget = targetRowId ->
+        {
+            if (inBuildingMode() && client.getTopLevelWorldView() == view && view.getScene() == scene
+                && view.getPlane() == plane)
+            {
+                setTarget.accept(entry, targetRowId);
+            }
+        };
+        addPlanActions(client.getMenu(), entry, selectTarget);
+    }
+
+    private static void addPlanActions(Menu menu, ShoppingList.Entry entry, Consumer<Integer> selectTarget)
+    {
         // The opened menu is ordered bottom-first. Leave Cancel at the bottom
         // and leave the default action at the top.
-        Menu menu = client.getMenu();
         MenuEntry[] entries = menu.getMenuEntries();
         if (entries.length == 0 || entries.length == 1 && entries[0].getType() == MenuAction.CANCEL)
         {
             return;
         }
         int index = entries[0].getType() == MenuAction.CANCEL ? 1 : 0;
-        boolean include = entry.selectedTargetRowId == null;
-        menu.createMenuEntry(index)
-            .setOption(include ? ADD_TO_PLAN : REMOVE_FROM_PLAN)
-            .setTarget(Text.escapeJagex(entry.title))
+        String slotName = Text.escapeJagex(entry.title);
+        if (entry.selectedTargetRowId != null)
+        {
+            planAction(menu, index++, REMOVE_FROM_PLAN, slotName).onClick(ignored -> selectTarget.accept(null));
+        }
+
+        int bestTarget = entry.options.get(0).targetRowId;
+        Menu choices = planAction(menu, index, PLAN_BEST_OPTION, slotName)
+            .onClick(ignored -> selectTarget.accept(bestTarget))
+            .createSubMenu();
+        // Submenus also render bottom-first, so append the options in reverse display order.
+        for (int i = entry.options.size() - 1; i >= 0; i--)
+        {
+            ShoppingList.Option option = entry.options.get(i);
+            planAction(choices, -1, targetLabel(option, entry.selectedTargetRowId), "")
+                .onClick(ignored -> selectTarget.accept(option.targetRowId));
+        }
+    }
+
+    private static MenuEntry planAction(Menu menu, int index, String option, String target)
+    {
+        return menu.createMenuEntry(index)
+            .setOption(ColorUtil.wrapWithColorTag(option, ColorScheme.BRAND_ORANGE))
+            .setTarget(target)
             .setType(MenuAction.RUNELITE_LOW_PRIORITY)
-            .setForceLeftClick(false)
-            .onClick(ignored ->
-            {
-                if (inBuildingMode() && client.getTopLevelWorldView() == view && view.getScene() == scene
-                    && view.getPlane() == plane)
-                {
-                    setIncluded.accept(entry, include);
-                }
-            });
+            .setForceLeftClick(false);
+    }
+
+    private static String targetLabel(ShoppingList.Option option, Integer selectedTarget)
+    {
+        String action = option.empty ? "Build " : option.replacement ? "Replace with " : "Upgrade to ";
+        String planned = selectedTarget != null && selectedTarget == option.targetRowId ? " · Planned" : "";
+        return action + Text.escapeJagex(option.title) + " (Lv. " + option.requiredConstruction + ")" + planned;
     }
 
     private boolean inBuildingMode()

@@ -590,20 +590,44 @@ public class HouseSlotTest
             ShoppingList.Entry requested = fixture.installedChair();
             if (selectFirst)
             {
-                fixture.setPlanInclusionFromMenu(requested, true);
-                SwingUtilities.invokeAndWait(() -> { });
+                fixture.queuePlanTargetFromMenu(requested, 5519);
             }
-            fixture.queueFilters(4);
+            fixture.queueFilters(5);
             if (!selectFirst)
             {
-                fixture.setPlanInclusionFromMenu(requested, true);
-                SwingUtilities.invokeAndWait(() -> { });
+                fixture.queuePlanTargetFromMenu(requested, 5519);
             }
 
             fixture.runClientTasks();
+            assertEquals(1, fixture.installedChair().options.size());
             assertTrue(fixture.plan().totals.isEmpty());
             fixture.changeFilters(7);
-            assertEquals(selectFirst ? Integer.valueOf(5518) : null, fixture.installedChair().selectedTargetRowId);
+            assertEquals(selectFirst ? Integer.valueOf(5519) : null, fixture.installedChair().selectedTargetRowId);
+        }
+    }
+
+    @Test
+    public void menuAndSidebarTargetsApplyInQueueOrder() throws Exception
+    {
+        for (boolean menuFirst : new boolean[]{true, false})
+        {
+            RuntimeFixture fixture = new RuntimeFixture();
+            fixture.addMixedFurniture();
+            fixture.tick();
+            ShoppingList.Entry requested = fixture.installedChair();
+            if (menuFirst)
+            {
+                fixture.queuePlanTargetFromMenu(requested, 5519);
+            }
+            fixture.queueSelection(5518);
+            if (!menuFirst)
+            {
+                fixture.queuePlanTargetFromMenu(requested, 5519);
+            }
+
+            fixture.runClientTasks();
+            assertEquals(Integer.valueOf(menuFirst ? 5518 : 5519), fixture.installedChair().selectedTargetRowId);
+            SwingUtilities.invokeAndWait(() -> { });
         }
     }
 
@@ -615,8 +639,7 @@ public class HouseSlotTest
         fixture.tick();
         fixture.queueFilters(5);
         fixture.queueSelection(5519);
-        fixture.setPlanInclusionFromMenu(fixture.installedChair(), true);
-        SwingUtilities.invokeAndWait(() -> { });
+        fixture.queuePlanTargetFromMenu(fixture.installedChair(), 5518);
 
         fixture.replaceActivation();
         fixture.runClientTasks();
@@ -677,32 +700,69 @@ public class HouseSlotTest
     }
 
     @Test
-    public void inGamePlanningAddsAndRemovesMaterialsAndRejectsAQueuedActionAfterSceneChange() throws Exception
+    public void menuTargetsReplaceOneSlotAndCountAllRemainingBuildSteps() throws Exception
     {
         RuntimeFixture fixture = new RuntimeFixture();
         fixture.addMixedFurniture();
         fixture.tick();
-        fixture.setPlanInclusionFromMenu(fixture.installedChair(), true);
-        SwingUtilities.invokeAndWait(() -> { });
+        fixture.queuePlanTargetFromMenu(fixture.installedChair(), 5519);
+        fixture.runClientTasks();
+        assertEquals(Integer.valueOf(5519), fixture.installedChair().selectedTargetRowId);
+        assertEquals(Map.of(ItemID.ANY_NAILS, 3L), fixture.materialTotals());
+
+        fixture.queuePlanTargetFromMenu(fixture.installedChair(), 5518);
         fixture.runClientTasks();
         assertEquals(Integer.valueOf(5518), fixture.installedChair().selectedTargetRowId);
-        assertFalse(fixture.plan().totals.isEmpty());
+        assertEquals(Map.of(ItemID.ANY_NAILS, 2L), fixture.materialTotals());
 
-        fixture.setPlanInclusionFromMenu(fixture.installedChair(), false);
-        SwingUtilities.invokeAndWait(() -> { });
+        fixture.queuePlanTargetFromMenu(fixture.chairSlot(true), 5518);
         fixture.runClientTasks();
-        assertTrue(fixture.plan().totals.isEmpty());
+        assertEquals(Integer.valueOf(5518), fixture.chairSlot(true).selectedTargetRowId);
+        assertEquals(Map.of(ItemID.ANY_NAILS, 5L), fixture.materialTotals());
 
-        fixture.setPlanInclusionFromMenu(fixture.installedChair(), true);
+        fixture.queuePlanTargetFromMenu(fixture.chairSlot(true), 5517);
+        fixture.queuePlanTargetFromMenu(fixture.installedChair(), null);
+        fixture.runClientTasks();
+        assertEquals(Integer.valueOf(5517), fixture.chairSlot(true).selectedTargetRowId);
+        assertNull(fixture.installedChair().selectedTargetRowId);
+        assertEquals(Map.of(ItemID.ANY_NAILS, 1L), fixture.materialTotals());
         SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    @Test
+    public void staleMenuRemovalKeepsTheNewTarget() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        fixture.addMixedFurniture();
+        fixture.tick();
+        fixture.queuePlanTargetFromMenu(fixture.installedChair(), 5518);
+        fixture.runClientTasks();
+        ShoppingList.Entry requested = fixture.installedChair();
+
+        fixture.queueSelection(5519);
+        fixture.queuePlanTargetFromMenu(requested, null);
+        fixture.runClientTasks();
+        assertEquals(Integer.valueOf(5519), fixture.installedChair().selectedTargetRowId);
+        assertEquals(Map.of(ItemID.ANY_NAILS, 3L), fixture.materialTotals());
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    @Test
+    public void aQueuedMenuTargetIsRejectedAfterTheSceneChanges() throws Exception
+    {
+        RuntimeFixture fixture = new RuntimeFixture();
+        fixture.addMixedFurniture();
+        fixture.tick();
+        fixture.queuePlanTargetFromMenu(fixture.installedChair(), 5518);
         fixture.loaded.set(new TestScene(0, 1, 1).view);
         ShoppingList.Snapshot before = fixture.plan();
         fixture.runClientTasks();
         assertSame(before, fixture.plan());
+        SwingUtilities.invokeAndWait(() -> { });
     }
 
     @Test
-    public void planMenuUsesOneColoredActionWithOnlyTheSlotNameAndPreservesNativeDefaults() throws Exception
+    public void planMenuOffersOrderedTargetsAndPreservesNativeDefaults() throws Exception
     {
         RuntimeFixture fixture = new RuntimeFixture();
         fixture.addMixedFurniture();
@@ -723,19 +783,7 @@ public class HouseSlotTest
             chair.getId(), anchor.getX(), anchor.getY(), 1);
         TestMenuEntry wrongAction = new TestMenuEntry(MenuAction.WALK,
             chair.getId(), anchor.getX(), anchor.getY(), -1);
-        List<MenuEntry> menuEntries = new ArrayList<>();
-        List<TestMenuEntry> pluginEntries = new ArrayList<>();
-        Menu menu = proxy(Menu.class, (self, method, args) ->
-        {
-            if (method.getName().equals("createMenuEntry"))
-            {
-                TestMenuEntry created = new TestMenuEntry(MenuAction.UNKNOWN, -1, 0, 0, -1);
-                menuEntries.add((int) args[0], created.entry);
-                pluginEntries.add(created);
-                return created.entry;
-            }
-            return menuEntries.toArray(new MenuEntry[0]);
-        });
+        TestMenu menu = new TestMenu();
         AtomicReference<Boolean> buildingMode = new AtomicReference<>(true);
         Client client = proxy(Client.class, (self, method, args) ->
         {
@@ -750,97 +798,125 @@ public class HouseSlotTest
                 case "getWorldView":
                     return (int) args[0] == -1 ? fixture.loaded.get() : null;
                 case "getMenu":
-                    return menu;
+                    return menu.menu;
                 default:
                     return null;
             }
         });
         HouseUpgradesMenu adapter = new HouseUpgradesMenu(client);
-        List<Boolean> inclusions = new ArrayList<>();
+        List<Integer> targets = new ArrayList<>();
         List<String> lookedUpSlots = new ArrayList<>();
         ShoppingList.Entry unselected = fixture.plan().placements.stream()
             .filter(entry -> highlighted.slotId.equals(entry.slotId)).findFirst().orElseThrow();
         assertEquals("Parlour · Ground floor", unselected.location);
         ShoppingList.Entry otherSlot = fixture.installedChair();
         AtomicReference<ShoppingList.Entry> plan = new AtomicReference<>(unselected);
+        AtomicReference<HouseUpgradesPlugin.Highlight> menuHighlight = new AtomicReference<>(highlighted);
         Consumer<List<MenuEntry>> open = nativeEntries ->
         {
-            menuEntries.clear();
-            menuEntries.addAll(nativeEntries);
-            pluginEntries.clear();
+            menu.entries.clear();
+            menu.entries.addAll(nativeEntries);
+            menu.added.clear();
             MenuOpened opened = new MenuOpened();
-            opened.setMenuEntries(menuEntries.toArray(new MenuEntry[0]));
-            adapter.onMenuOpened(opened, List.of(highlighted), id ->
+            opened.setMenuEntries(menu.menu.getMenuEntries());
+            adapter.onMenuOpened(opened, List.of(menuHighlight.get()), id ->
             {
                 lookedUpSlots.add(id);
                 return plan.get();
-            }, (entry, include) ->
+            }, (entry, target) ->
             {
                 assertSame(plan.get(), entry);
-                inclusions.add(include);
+                targets.add(target);
             });
         };
         open.accept(List.of(cancel.entry, wrongTile.entry, wrongId.entry, wrongView.entry, wrongAction.entry));
-        assertEquals(5, menuEntries.size());
+        assertEquals(5, menu.entries.size());
         assertTrue(lookedUpSlots.isEmpty());
 
         plan.set(otherSlot);
         open.accept(List.of(cancel.entry, build.entry));
-        assertEquals(2, menuEntries.size());
-        assertSame(cancel.entry, menuEntries.get(0));
-        assertSame(build.entry, menuEntries.get(1));
-        assertTrue(pluginEntries.isEmpty());
+        assertEquals(List.of(cancel.entry, build.entry), menu.entries);
         lookedUpSlots.clear();
 
         plan.set(unselected);
         open.accept(List.of(cancel.entry, build.entry));
         assertEquals(List.of(highlighted.slotId), lookedUpSlots);
-        assertEquals(1, pluginEntries.size());
-        TestMenuEntry add = pluginEntries.get(0);
-        assertEquals(3, menuEntries.size());
-        assertSame(cancel.entry, menuEntries.get(0));
-        assertSame(add.entry, menuEntries.get(1));
-        assertSame(build.entry, menuEntries.get(2));
-        assertEquals(ColorUtil.wrapWithColorTag("[House Upgrades] Add to plan", ColorScheme.BRAND_ORANGE), add.option);
-        assertEquals("Chair space", add.target);
-        assertEquals(MenuAction.RUNELITE_LOW_PRIORITY, add.type);
-        assertFalse(add.forceLeftClick);
-        add.action.accept(add.entry);
-        assertEquals(List.of(true), inclusions);
+        TestMenuEntry best = menu.added.get(0);
+        assertEquals(List.of(cancel.entry, best.entry, build.entry), menu.entries);
+        assertPlanMenuEntry(best, "[House Upgrades] Plan best option", "Chair space");
+        TestMenu choices = best.subMenu;
+        TestMenuEntry lowest = choices.added.get(0);
+        TestMenuEntry midway = choices.added.get(1);
+        TestMenuEntry highest = choices.added.get(2);
+        assertEquals(List.of(lowest.entry, midway.entry, highest.entry), choices.entries);
+        assertPlanMenuEntry(lowest, "Build Chair (Lv. 1)", "");
+        assertPlanMenuEntry(midway, "Build Other chair (Lv. 19)", "");
+        assertPlanMenuEntry(highest, "Build Better chair (Lv. 20)", "");
+        best.action.accept(best.entry);
+        midway.action.accept(midway.entry);
+        highest.action.accept(highest.entry);
+        assertEquals(List.of(5518, 5519, 5518), targets);
 
         fixture.scene.plane = 1;
-        add.action.accept(add.entry);
-        assertEquals(1, inclusions.size());
+        best.action.accept(best.entry);
+        midway.action.accept(midway.entry);
+        assertEquals(3, targets.size());
         fixture.scene.plane = 0;
 
         ShoppingList shopping = (ShoppingList) RuntimeFixture.pluginField("shoppingList").get(fixture.plugin);
-        plan.set(shopping.select(unselected.id, unselected.options.get(0).targetRowId).placements.stream()
+        plan.set(shopping.select(unselected.id, 5519).placements.stream()
             .filter(entry -> entry.id.equals(unselected.id)).findFirst().orElseThrow());
         open.accept(List.of(build.entry));
-        assertEquals(1, pluginEntries.size());
-        TestMenuEntry remove = pluginEntries.get(0);
-        assertEquals(2, menuEntries.size());
-        assertSame(remove.entry, menuEntries.get(0));
-        assertSame(build.entry, menuEntries.get(1));
-        assertEquals(ColorUtil.wrapWithColorTag("[House Upgrades] Remove from plan", ColorScheme.BRAND_ORANGE),
-            remove.option);
-        assertEquals("Chair space", remove.target);
-        assertEquals(MenuAction.RUNELITE_LOW_PRIORITY, remove.type);
-        assertFalse(remove.forceLeftClick);
+        TestMenuEntry remove = menu.added.get(0);
+        TestMenuEntry plannedBest = menu.added.get(1);
+        assertEquals(List.of(remove.entry, plannedBest.entry, build.entry), menu.entries);
+        assertPlanMenuEntry(remove, "[House Upgrades] Remove from plan", "Chair space");
+        assertNull(remove.subMenu);
+        assertPlanMenuEntry(plannedBest.subMenu.added.get(1), "Build Other chair (Lv. 19) · Planned", "");
+        assertPlanMenuEntry(plannedBest.subMenu.added.get(2), "Build Better chair (Lv. 20)", "");
         remove.action.accept(remove.entry);
-        assertEquals(List.of(true, false), inclusions);
+        assertEquals(Arrays.asList(5518, 5519, 5518, null), targets);
 
         buildingMode.set(false);
         remove.action.accept(remove.entry);
         open.accept(List.of(cancel.entry, build.entry));
-        assertTrue(pluginEntries.isEmpty());
-        assertEquals(2, inclusions.size());
+        assertTrue(menu.added.isEmpty());
+        assertEquals(4, targets.size());
         buildingMode.set(true);
+
+        HouseUpgradesPlugin.Highlight installed = fixture.plugin.getHighlights().stream()
+            .filter(highlight -> !highlight.empty).findFirst().orElseThrow();
+        GameObject installedChair = (GameObject) installed.objects.get(0);
+        Point installedAnchor = installedChair.getSceneMinLocation();
+        TestMenuEntry interact = new TestMenuEntry(MenuAction.GAME_OBJECT_FIRST_OPTION, installedChair.getId(),
+            installedAnchor.getX(), installedAnchor.getY(), -1);
+        menuHighlight.set(installed);
+        plan.set(otherSlot);
+        open.accept(List.of(cancel.entry, interact.entry));
+        TestMenu installedChoices = menu.added.get(0).subMenu;
+        assertEquals(2, installedChoices.entries.size());
+        assertPlanMenuEntry(installedChoices.added.get(0), "Replace with Other chair (Lv. 19)", "");
+        assertPlanMenuEntry(installedChoices.added.get(1), "Upgrade to Better chair (Lv. 20)", "");
+
+        fixture.changeFilters(1);
+        plan.set(fixture.installedChair());
+        open.accept(List.of(cancel.entry, interact.entry));
+        TestMenu singleChoice = menu.added.get(0).subMenu;
+        assertEquals(1, singleChoice.entries.size());
+        assertPlanMenuEntry(singleChoice.added.get(0), "Upgrade to Better chair (Lv. 20)", "");
 
         fixture.loaded.set(new TestScene(0, 2, 3).view);
         remove.action.accept(remove.entry);
-        assertEquals(2, inclusions.size());
+        assertEquals(4, targets.size());
         SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    private static void assertPlanMenuEntry(TestMenuEntry entry, String option, String target)
+    {
+        assertEquals(ColorUtil.wrapWithColorTag(option, ColorScheme.BRAND_ORANGE), entry.option);
+        assertEquals(target, entry.target);
+        assertEquals(MenuAction.RUNELITE_LOW_PRIORITY, entry.type);
+        assertFalse(entry.forceLeftClick);
     }
 
     private static HouseScene.FurniturePlacement onlyPlacement(HouseScene house, FurnitureCatalog catalog)
@@ -1093,20 +1169,31 @@ public class HouseSlotTest
             select.invoke(plugin, installedChair().id, target, 1L);
         }
 
-        private void setPlanInclusionFromMenu(ShoppingList.Entry entry, boolean include) throws ReflectiveOperationException
+        private void queuePlanTargetFromMenu(ShoppingList.Entry entry, Integer target) throws ReflectiveOperationException
         {
             Object owner = activation();
-            var method = HouseUpgradesPlugin.class.getDeclaredMethod("setPlanInclusionFromMenu", owner.getClass(),
-                ShoppingList.Entry.class, boolean.class);
+            var method = HouseUpgradesPlugin.class.getDeclaredMethod("setPlanTargetFromMenu", owner.getClass(),
+                ShoppingList.Entry.class, Integer.class);
             method.setAccessible(true);
-            method.invoke(plugin, owner, entry, include);
+            method.invoke(plugin, owner, entry, target);
         }
 
         private ShoppingList.Entry installedChair() throws ReflectiveOperationException
         {
-            String slotId = plugin.getHighlights().stream().filter(highlight -> !highlight.empty)
+            return chairSlot(false);
+        }
+
+        private ShoppingList.Entry chairSlot(boolean empty) throws ReflectiveOperationException
+        {
+            String slotId = plugin.getHighlights().stream().filter(highlight -> highlight.empty == empty)
                 .findFirst().orElseThrow().slotId;
             return plan().placements.stream().filter(entry -> slotId.equals(entry.slotId)).findFirst().orElseThrow();
+        }
+
+        private Map<Integer, Long> materialTotals() throws ReflectiveOperationException
+        {
+            return plan().totals.stream().collect(Collectors.toMap(material -> material.itemId,
+                material -> material.quantity));
         }
 
         private void runClientTasks()
@@ -1182,6 +1269,32 @@ public class HouseSlotTest
         }
     }
 
+    private static final class TestMenu
+    {
+        private final List<MenuEntry> entries = new ArrayList<>();
+        private final List<TestMenuEntry> added = new ArrayList<>();
+        private final Menu menu = proxy(Menu.class, (self, method, args) ->
+        {
+            switch (method.getName())
+            {
+                case "getMenuEntries":
+                    return entries.toArray(new MenuEntry[0]);
+                case "createMenuEntry":
+                    int index = (int) args[0];
+                    if (index < 0)
+                    {
+                        index += entries.size() + 1;
+                    }
+                    TestMenuEntry created = new TestMenuEntry(MenuAction.UNKNOWN, -1, 0, 0, -1);
+                    entries.add(index, created.entry);
+                    added.add(created);
+                    return created.entry;
+                default:
+                    throw new AssertionError(method.getName());
+            }
+        });
+    }
+
     private static final class TestMenuEntry
     {
         private final MenuEntry entry;
@@ -1190,6 +1303,7 @@ public class HouseSlotTest
         private String target;
         private boolean forceLeftClick = true;
         private Consumer<MenuEntry> action;
+        private TestMenu subMenu;
 
         @SuppressWarnings("unchecked")
         private TestMenuEntry(MenuAction type, int identifier, int x, int y, int view)
@@ -1199,6 +1313,12 @@ public class HouseSlotTest
             {
                 switch (method.getName())
                 {
+                    case "equals":
+                        return self == args[0];
+                    case "hashCode":
+                        return System.identityHashCode(self);
+                    case "toString":
+                        return option == null ? this.type.name() : option;
                     case "getType":
                         return this.type;
                     case "getIdentifier":
@@ -1224,6 +1344,9 @@ public class HouseSlotTest
                     case "onClick":
                         action = (Consumer<MenuEntry>) args[0];
                         return self;
+                    case "createSubMenu":
+                        subMenu = new TestMenu();
+                        return subMenu.menu;
                     default:
                         throw new AssertionError(method.getName());
                 }

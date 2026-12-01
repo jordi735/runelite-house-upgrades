@@ -463,7 +463,7 @@ public class HouseUpgradesPlugin extends Plugin
         if (current != null && houseScene.isActive())
         {
             menu.onMenuOpened(event, current.highlights, slot -> activePlanEntry(current, slot),
-                (entry, include) -> setPlanInclusionFromMenu(current, entry, include));
+                (entry, targetRowId) -> setPlanTargetFromMenu(current, entry, targetRowId));
         }
     }
 
@@ -787,7 +787,7 @@ public class HouseUpgradesPlugin extends Plugin
         return null;
     }
 
-    private void setPlanInclusionFromMenu(Activation current, ShoppingList.Entry requested, boolean include)
+    private void setPlanTargetFromMenu(Activation current, ShoppingList.Entry requested, Integer targetRowId)
     {
         if (activation != current || clientActivation != current)
         {
@@ -800,40 +800,28 @@ public class HouseUpgradesPlugin extends Plugin
         }
         Scene scene = view.getScene();
         int plane = view.getPlane();
-        // The sidebar owns previews. The client thread validates and applies the selection.
-        SwingUtilities.invokeLater(() ->
+        clientThread.invokeLater(() ->
         {
-            if (activation != current)
+            if (activation != current || clientActivation != current || activeViewerWorld() != view
+                || view.getScene() != scene || view.getPlane() != plane)
             {
                 return;
             }
-            Integer preview = include ? panel.previewTargetFor(requested.id) : null;
-            clientThread.invokeLater(() ->
+            if (sceneDirty || scopeDirty || optionsDirty)
             {
-                if (activation != current || clientActivation != current || activeViewerWorld() != view
-                    || view.getScene() != scene || view.getPlane() != plane)
-                {
-                    return;
-                }
-                if (sceneDirty || scopeDirty || optionsDirty)
-                {
-                    refresh(current, false);
-                }
-                ShoppingList.Entry entry = activePlanEntry(current, requested.slotId);
-                if (entry == null || !entry.id.equals(requested.id)
-                    || !Objects.equals(entry.selectedTargetRowId, requested.selectedTargetRowId))
-                {
-                    return;
-                }
-                Integer target = null;
-                if (include)
-                {
-                    boolean validPreview = preview != null
-                        && entry.options.stream().anyMatch(option -> option.targetRowId == preview);
-                    target = validPreview ? preview : entry.options.get(0).targetRowId;
-                }
-                publishPlan(current, shoppingList.select(entry.id, target));
-            });
+                refresh(current, false);
+            }
+            ShoppingList.Entry entry = activePlanEntry(current, requested.slotId);
+            if (entry == null || !entry.id.equals(requested.id))
+            {
+                return;
+            }
+            // A removal refers to the target shown when the menu opened.
+            if (targetRowId == null && !Objects.equals(entry.selectedTargetRowId, requested.selectedTargetRowId))
+            {
+                return;
+            }
+            publishPlan(current, shoppingList.select(entry.id, targetRowId));
         });
     }
 

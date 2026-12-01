@@ -194,6 +194,24 @@ public class HouseUpgradesPanelTest
     }
 
     @Test
+    public void aPlannedTargetTakesPrecedenceOverAnUnselectedSidebarPreview() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            Fixture fixture = new Fixture(false);
+            fixture.choices.setSelectedIndex(1);
+            assertEquals("Have 0 / Need 4", materialRow(fixture.panel).getToolTipText());
+
+            String id = fixture.snapshot.placements.get(0).id;
+            fixture.publish(fixture.shopping.select(id, ORNATE));
+            assertTrue(fixture.include.isSelected());
+            assertEquals(0, fixture.choices.getSelectedIndex());
+            assertEquals("Have 0 / Need 8", materialRow(fixture.panel).getToolTipText());
+            assertTrue(fixture.requests.isEmpty());
+        });
+    }
+
+    @Test
     public void roomGenerationChangeDropsPendingSelectionForReusedSlot() throws Exception
     {
         SwingUtilities.invokeAndWait(() ->
@@ -289,9 +307,6 @@ public class HouseUpgradesPanelTest
             fixture.publish(fixture.shopping.select("1/chosen", FINE));
             fixture.publish(fixture.shopping.select("1/elsewhere", ORNATE));
             fixture.choices.setSelectedIndex(1);
-            assertEquals(Integer.valueOf(FINE), fixture.panel.previewTargetFor("1/slot"));
-            assertNull(fixture.panel.previewTargetFor("1/unchosen"));
-            assertNull(fixture.panel.previewTargetFor("1/hidden"));
 
             JButton bulk = fixture.bulkButton();
             assertEquals("Include all", bulk.getText());

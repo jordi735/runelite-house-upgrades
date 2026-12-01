@@ -1,63 +1,65 @@
 # House Upgrades
 
-A RuneLite plugin that highlights upgrades, replacements, and empty furniture slots in your player-owned house and helps you plan what to build.
+A RuneLite plugin that shows what you can build in your player-owned house (POH) and helps you plan the materials for it.
+
+## Features
+
+- **In-game highlights** for direct upgrades (teal), slots with only replacements available (amber), and empty slots you can build in (blue).
+- **Hover previews** with up to four furniture choices and their level requirements.
+- **Right-click planning** to pick the best eligible option, choose a specific tier, or remove a slot from the plan.
+- **Room-by-room sidebar** grouped by floor, with the highest eligible target previewed by default and bulk controls for each room.
+- **Full build paths** that show every remaining tier and count its ingredients.
+- **Materials checklist** with combined quantities and live inventory checks while you gather supplies.
+- **Visibility toggles** for upgrades, replacements, and empty slots in the sidebar and settings.
+- **Construction boosts** for the crystal saw (+3 where supported) and spicy stew (0–5 levels).
+- **Budget and unlock filters** for gold leaf, marble blocks, condensed gold, magic stones, and event rewards.
+- **House Viewer support** for Throne Room centre floors that look identical.
+
+## Screenshots
+
+![Furniture highlights in a player-owned house, with a tooltip listing replacements for an ornamental globe](docs/screenshots/house-highlights.png)
+
+| Upgrade steps | Materials checklist |
+| --- | --- |
+| ![Upgrades tab showing the three steps to an ornate jewellery box in the Achievement gallery](docs/screenshots/sidebar-upgrades.png) | ![Materials tab showing item sprites, combined quantities, and inventory checkmarks](docs/screenshots/sidebar-materials.png) |
+
+Both sidebar screenshots show the same offline sample plan and inventory. [RuneLite item sprite cache](https://github.com/runelite/static.runelite.net/tree/91b01a5f882801c6f87b4f6b83b89c0bc1aeb2f1/cache/item/icon)
+
+<!-- Add the in-game right-click submenu screenshot to this gallery when available. -->
+
+## Get started
+
+1. Install **House Upgrades** from RuneLite's **Plugin Hub**. [RuneLite's Plugin Hub guide](https://github.com/runelite/runelite/wiki/Information-about-the-Plugin-Hub#how-to-use-the-plugin-hub)
+2. Enter your own POH and turn on **Building Mode**.
+3. Use the highlights in your house or open **House Upgrades** from the Construction icon in the sidebar.
+
+This README follows the code in this repository. The Plugin Hub release may be on an earlier version.
+
+## Right-click planning
+
+Right-click a highlighted furniture slot in Building Mode.
+
+- **Click [House Upgrades] Plan best option** to select the highest eligible target.
+- **Hover that same row** to see every eligible upgrade, replacement, or build, ordered from highest to lowest Construction level. The submenu marks your current target. Choose another option to swap it in and update **Materials**.
+- **Choose [House Upgrades] Remove from plan** to clear the slot.
+
+Use the sidebar if the right-click menu can't identify a single slot.
+
+## Sidebar and settings
+
+- In **Upgrades**, open a room and slot to see the choices and ingredients. Pick one and tick **Include in totals**. **Include all** uses the previews for visible slots and keeps any existing targets. **Clear all** clears visible selections for that room.
+- In **Materials**, hover a row to compare **Have** and **Need**. A green check means you're carrying enough. Totals update as you build each step. **Last POH scan** keeps your plan visible while you gather supplies. Logging out, changing character or game profile, or disabling the plugin clears it.
+- **Visibility** toggles control both highlights and the sidebar. All three are on by default. A filtered-out target drops out of **Materials** and returns when it's visible and eligible again.
+- **Construction boosts** start with the crystal saw off and stew set to zero. Secondary skill requirements use your current boosted levels.
+- Under **Materials and unlocks**, all four premium materials are allowed by default. Turn one off to hide every route that needs it. **Show event-reward upgrades** starts off. Enable it to see furniture that requires a Leagues, Deadman, or other event reward.
+
+If your Throne Room has a shared floor model, open the game's **House Viewer** in Building Mode to identify it. Reopen the viewer after changing the floor or returning to Building Mode.
 
 ## Why I made this
 
 My autistic brain wants every furniture slot in my POH upgraded as far as my Construction level and budget will allow. I’d also like to have a cash stack left when I’m done.
 
-If you get the same satisfaction from knowing every room is as good as you can make it, this is for you. Set your boosts, turn off the expensive materials you’d rather skip, and see what’s within reach. At least until your next Construction level.
-
-## Get started
-
-1. Open RuneLite's **Plugin Hub**, search for **House Upgrades**, and install it. [RuneLite's Plugin Hub guide](https://github.com/runelite/runelite/wiki/Information-about-the-Plugin-Hub#how-to-use-the-plugin-hub)
-2. Enter your own POH in **Building Mode**. Open **House Upgrades** from the Construction icon in the sidebar.
-
-This guide describes the version in this repository. The Plugin Hub installs the published version.
-
-## Furniture highlights
-
-- **Teal** marks installed furniture with an available direct upgrade, including slots that also have replacements.
-- **Amber** marks installed furniture with a higher-tier replacement as its only kind of available option.
-- **Blue** marks an empty furniture slot with an available build.
-
-Hover over an outline for up to four choices and their level requirements. Open the slot in the sidebar for the full list and its ingredients. Check that you have the materials and any required unlocks before building.
-
-Some Throne Room centre floors share the same appearance. Open the game's **House Viewer** in Building Mode to identify the installed floor. Reopen it after changing that furniture or returning to Building Mode.
-
-![Furniture outlined in teal and amber in a player-owned house, with a tooltip listing replacements for an ornamental globe](docs/screenshots/house-highlights.png)
-
-## Settings
-
-The three **Visibility** checkboxes are available in RuneLite's settings and at the top of the **Upgrades** tab. They control both the outlines and the sidebar. All three are on by default.
-
-- **Show upgrades** includes improvements to installed furniture.
-- **Show replacements** includes alternatives that require removing the old furniture.
-- **Show empty slots** includes places where you can build new furniture.
-
-Under **Construction boosts**, enable **Crystal saw** to add three levels for recipes that support it. **Spicy stew boost** adds the configured zero to five levels to your base Construction level for planning. Secondary skill requirements use your current boosted levels.
-
-Under **Materials and unlocks**, gold leaf, marble blocks, condensed gold, and magic stones are each allowed by default. Turn a material off to skip routes that require it at any step. **Show event-reward upgrades** is off by default. Enable it to see recipes that require rewards or unlocks from Leagues, Deadman, and other events.
-
-## Materials sidebar
-
-**Upgrades** groups eligible slots by floor and room. Open a room and then a slot to see its choices and ingredients. The sidebar previews the highest eligible target by default. Pick a target and tick **Include in totals** to add it to **Materials**.
-
-- **Include all** adds the room's visible slots and keeps the targets you've already selected. For the other slots, it uses your preview or the default target. **Clear all** removes the room's visible selections.
-- In Building Mode, right-click a highlighted slot and choose **[House Upgrades] Add to plan** or **[House Upgrades] Remove from plan**. The menu shows the slot name. Add uses your sidebar preview when it's still eligible, or the default target otherwise. Use the sidebar whenever the game's right-click menu can't identify a single slot.
-- A target hidden by a filter drops out of **Materials**. It returns when you turn the filter back on, provided the target is still eligible.
-
-Each slot contributes one selected target. If a target needs earlier tiers, the sidebar lists the steps in order and counts the ingredients for all remaining steps. As you build a planned step, the list updates to reflect what's left.
-
-A green check means you're carrying enough of an ingredient. A dash means you still need more. Hover a row to compare **Have** and **Need**. **Materials** checks the combined requirement across your plan.
-
-**Last POH scan** keeps the plan visible and checks your inventory while you gather supplies. Re-enter Building Mode to refresh the furniture. Logging out, switching to another character or game profile, or disabling the plugin clears the plan.
-
-| Upgrade steps | Combined materials |
-| --- | --- |
-| ![Upgrades tab with the Achievement gallery open and the three steps to an ornate jewellery box](docs/screenshots/sidebar-upgrades.png) | ![Materials tab with item sprites, combined quantities, and inventory checkmarks for two planned builds](docs/screenshots/sidebar-materials.png) |
-
-The sidebar screenshots show the same offline sample plan and inventory. [RuneLite item sprite cache](https://github.com/runelite/static.runelite.net/tree/91b01a5f882801c6f87b4f6b83b89c0bc1aeb2f1/cache/item/icon)
+If you get the same satisfaction from knowing every room is as good as you can make it, this is for you. At least until your next Construction level.
 
 ## Local development
 
@@ -81,20 +83,20 @@ For Jagex accounts, follow RuneLite's development login flow. [Using Jagex accou
 
 The client thread tracks scene, settings, and inventory changes. It combines queued settings changes and publishes immutable plan snapshots to the Swing sidebar. Inventory-only changes reuse the existing recipes and totals. The sidebar creates recipe controls on first expansion and retains material rows as quantities change. Hover checks skip unnecessary native clickbox calls for supported models, while RuneLite still draws the outlines.
 
-## Furniture catalog
+### Furniture catalog
 
 The catalog maps POH scene objects to furniture tiers. At runtime, the recipe reader takes names, requirements, and material costs from RuneLite's local game data. The coverage audit tracks shared models, cosmetic variants, and unresolved objects. [Catalog audit](tools/catalog-audit.md)
 
 Regenerate the catalog and audit with `python3 tools/generate_catalog.py`. Use `python3 tools/generate_catalog.py --check` to check the generated files against the pinned inputs. Both commands fetch those inputs over the network using Python's standard library.
 
-## Manual in-game checks
+### Manual in-game checks
 
 1. Enter your own POH in Building Mode. Check a low-tier rug and curtains, including a blocked window or repeated room if available.
 2. Toggle each visibility checkbox. Compare the outlines, hover summaries, and sidebar. Hide a planned target and turn its filter back on to check that its materials return.
 3. Try the material filters, event-reward setting, and both Construction boosts. Check that eligible options respond to the settings.
-4. Preview a multi-step target. Add it using the right-click menu, then use **Include all** and **Clear all** on a room. Check the combined materials and change your inventory to verify the checkmarks update.
-5. If you have a Throne Room with a shared floor model, open the House Viewer and check the identified floor. Change storeys to check the outlines follow the visible floor.
-6. Leave Building Mode or visit another house. Check that the outlines clear and your last plan remains available while gathering supplies.
+4. Preview a lower tier in the sidebar, then click **Plan best option** and check that it picks the highest eligible target. Reopen the menu to check the order and planned marker, then choose another tier and remove it.
+5. Plan a multi-step build and check its combined ingredients. Try **Include all** and **Clear all**, and verify the inventory checkmarks as you gather supplies.
+6. If available, identify a shared Throne Room floor with the House Viewer and change storeys to check the outlines. Leave Building Mode or visit another house and verify that the outlines clear and the last plan stays visible.
 
 ## License
 
