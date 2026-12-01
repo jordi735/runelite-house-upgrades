@@ -17,15 +17,21 @@ A RuneLite plugin that shows what you can build in your player-owned house (POH)
 
 ## Screenshots
 
-![Furniture highlights in a player-owned house, with a tooltip listing replacements for an ornamental globe](docs/screenshots/house-highlights.png)
+### Highlights and hover previews
 
-| Upgrade steps | Materials checklist |
-| --- | --- |
-| ![Upgrades tab showing the three steps to an ornate jewellery box in the Achievement gallery](docs/screenshots/sidebar-upgrades.png) | ![Materials tab showing item sprites, combined quantities, and inventory checkmarks](docs/screenshots/sidebar-materials.png) |
+![Amber furniture highlights and blue empty slots in Building Mode, with a tooltip showing two replacements for the teleport focus](docs/screenshots/house-highlights.png)
+
+### Right-click submenu
+
+![The Plan best option submenu for a fence slot, listing Obsidian fence at level 83, Marble wall at 79, and Redwood fence at 75](docs/screenshots/right-click-submenu.png)
+
+### Sidebar views and settings
+
+| Upgrade steps | Materials checklist | Plugin settings |
+| --- | --- | --- |
+| ![Upgrades tab showing the three steps to an ornate jewellery box in the Achievement gallery](docs/screenshots/sidebar-upgrades.png) | ![Materials tab showing item sprites, combined quantities, and inventory checkmarks](docs/screenshots/sidebar-materials.png) | ![House Upgrades settings for visibility, Construction boosts, materials, and event rewards](docs/screenshots/plugin-settings.png) |
 
 Both sidebar screenshots show the same offline sample plan and inventory. [RuneLite item sprite cache](https://github.com/runelite/static.runelite.net/tree/91b01a5f882801c6f87b4f6b83b89c0bc1aeb2f1/cache/item/icon)
-
-<!-- Add the in-game right-click submenu screenshot to this gallery when available. -->
 
 ## Get started
 
