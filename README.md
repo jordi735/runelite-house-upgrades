@@ -61,12 +61,6 @@ Use the sidebar if the right-click menu can't identify a single slot.
 
 If your Throne Room has a shared floor model, open the game's **House Viewer** in Building Mode to identify it. Reopen the viewer after changing the floor or returning to Building Mode.
 
-## Why I made this
-
-My autistic brain wants every furniture slot in my POH upgraded as far as my Construction level and budget will allow. I’d also like to have a cash stack left when I’m done.
-
-If you get the same satisfaction from knowing every room is as good as you can make it, this is for you. At least until your next Construction level.
-
 ## Local development
 
 Use a Java 11 JDK and the checked-in Gradle wrapper. Set `JAVA_HOME` to your Java 11 installation if your shell uses another version.
